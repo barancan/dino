@@ -95,8 +95,18 @@ type SurfacePatch =
 Rules the reducer enforces:
 
 1. **`updateData` never restructures.** It is the cheap path and must stay cheap.
-2. **Every patch is invertible.** The reducer returns the applied state *and* the
-   inverse patch. Undo is free, and it is how we property-test the engine.
+2. **Every patch is invertible.** The reducer returns the applied state *and* the inverse,
+   as `readonly SurfacePatch[]`. Undo is free, and it is how we property-test the engine.
+
+   The inverse is a **list, not a single patch**, and the reason is worth knowing: an
+   `updateData` that auto-vivifies several levels *and* carries `sources` has to be undone
+   at two different paths at once — the shallowest diverging point for the value, so no
+   scaffolding is left behind, and the patch's own literal path for provenance, which is a
+   flat dictionary unrelated to `data`'s nesting. One `{path, value, sources}` tuple cannot
+   say both. The two steps are safe in either order, because the shallower one is always a
+   full replace that supersedes the deeper one. Almost always length 1.
+
+   To undo a batch, apply `[...inverse].reverse()`.
 3. **A patch that references an unknown `ComponentId` is rejected**, not coerced.
 4. **Props are validated against the catalog schema before application.** An invalid
    patch never reaches the renderer.
