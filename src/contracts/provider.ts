@@ -76,11 +76,54 @@ export const ANTHROPIC_MODELS: readonly ModelOption[] = [
 export const ANTHROPIC_DEFAULT_MODEL = "claude-opus-5";
 
 /**
- * Deliberately empty. Agent E populates this against OpenAI's current model
- * documentation at implementation time — inventing ids here would be a runtime
- * 404 shipped as a constant.
+ * Verified against OpenAI's own API model documentation at
+ * https://developers.openai.com/api/docs/models (platform.openai.com/docs/models
+ * redirects there), 2026-09-29 — the flagship GPT-6 family, fetched per-model page
+ * for id, context window and reasoning support. Not from memory: this project's
+ * training cutoff predates GPT-6, so every id below was confirmed against the live
+ * docs rather than guessed.
+ *
+ * OpenAI has no `forcedToolChoice`-style 400 documented for any of these three —
+ * unlike `claude-fable-5-1`, forcing `tool_choice` is not flagged as unsupported.
+ * Reasoning is a leveled `reasoning.effort` param (`none`/`low`/`medium`/`high`/
+ * `xhigh`/`max`), not Anthropic's budget_tokens vs adaptive split; `"adaptive"` is
+ * the closer of the two allowed `thinking` values (the model paces its own effort
+ * rather than a caller-supplied token budget) but composer code (Agent F) should
+ * still resolve `reasoning.effort` from `notes`/its own OpenAI-specific mapping
+ * rather than assuming Anthropic's exact shape.
  */
-export const OPENAI_MODELS: readonly ModelOption[] = [];
+export const OPENAI_MODELS: readonly ModelOption[] = [
+  {
+    id: "gpt-6-sol",
+    label: "GPT-6 Sol",
+    contextWindow: 1_050_000,
+    thinking: "adaptive",
+    forcedToolChoice: true,
+    notes:
+      "Default. Built for complex coding and agentic workflows. reasoning.effort: " +
+      "none | low | medium (default) | high | xhigh | max.",
+  },
+  {
+    id: "gpt-6-luna",
+    label: "GPT-6 Luna",
+    contextWindow: 1_050_000,
+    thinking: "adaptive",
+    forcedToolChoice: true,
+    notes:
+      "Cheapest GPT-6 tier, for cost-sensitive/high-volume workloads. Same " +
+      "reasoning.effort levels as Sol, defaulting to medium.",
+  },
+  {
+    id: "gpt-6-astra",
+    label: "GPT-6 Astra",
+    contextWindow: 1_050_000,
+    thinking: "adaptive",
+    forcedToolChoice: true,
+    notes:
+      "Most capable GPT-6 tier, for the hardest end-to-end work. reasoning.effort " +
+      "has no none option here: low | medium | high | xhigh | max only.",
+  },
+] as const;
 
 /** Pinned. Never "jev-latest" — aliases move and thresholds are per-version. */
 export const JEV_DEFAULT_MODEL = "jev-1.13.0";
