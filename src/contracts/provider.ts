@@ -93,11 +93,10 @@ export const ANTHROPIC_DEFAULT_MODEL = "claude-opus-5";
  * OpenAI has no `forcedToolChoice`-style 400 documented for any of these three —
  * unlike `claude-fable-5-1`, forcing `tool_choice` is not flagged as unsupported.
  * Reasoning is a leveled `reasoning.effort` param (`none`/`low`/`medium`/`high`/
- * `xhigh`/`max`), not Anthropic's budget_tokens vs adaptive split; `"adaptive"` is
- * the closer of the two allowed `thinking` values (the model paces its own effort
- * rather than a caller-supplied token budget) but composer code (Agent F) should
- * still resolve `reasoning.effort` from `notes`/its own OpenAI-specific mapping
- * rather than assuming Anthropic's exact shape.
+ * `xhigh`/`max`), not Anthropic's budget_tokens vs adaptive split. These entries
+ * therefore carry **no** `thinking` value: it is an Anthropic Messages API concept
+ * and does not apply here. Agent F resolves `reasoning.effort` per provider from
+ * the levels recorded in `notes`.
  */
 export const OPENAI_MODELS: readonly ModelOption[] = [
   {
@@ -113,7 +112,6 @@ export const OPENAI_MODELS: readonly ModelOption[] = [
     id: "gpt-6-luna",
     label: "GPT-6 Luna",
     contextWindow: 1_050_000,
-    thinking: "adaptive",
     forcedToolChoice: true,
     notes:
       "Cheapest GPT-6 tier, for cost-sensitive/high-volume workloads. Same " +
@@ -123,7 +121,6 @@ export const OPENAI_MODELS: readonly ModelOption[] = [
     id: "gpt-6-astra",
     label: "GPT-6 Astra",
     contextWindow: 1_050_000,
-    thinking: "adaptive",
     forcedToolChoice: true,
     notes:
       "Most capable GPT-6 tier, for the hardest end-to-end work. reasoning.effort " +
