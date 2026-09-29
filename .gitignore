@@ -1,0 +1,40 @@
+# dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# builds
+.next/
+out/
+build/
+dist/
+
+# env
+.env
+.env*.local
+!.env.example
+
+# testing / coverage
+coverage/
+.nyc_output/
+
+# eval artifacts
+evals/runs/
+evals/*.local.json
+
+# synthesized components awaiting promotion (provisional, never committed)
+src/synthesis/provisional/
+
+# local corpus config — machine-specific folder allowlist
+corpus.local.json
+
+# os / editor
+.DS_Store
+*.pem
+.vscode/
+.idea/
+
+# logs
+*.log
+npm-debug.log*
+yarn-error.log*
