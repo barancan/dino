@@ -779,6 +779,16 @@ to add a provider.
    - **No assistant prefill** — removed on current models, returns 400.
 4. **Tier 1 first, always.** Component selection is a **Jev `Choice` over the catalog** via
    D's resolver — retrieval before generation, without exception.
+
+   > **Jev cannot extract free text.** It has no generation primitive — only `choice`,
+   > `score` and `noul`, all closed-vocabulary. `IntentResult.slots` therefore carries
+   > **closed-set labels only**, never a value lifted out of the utterance. Anything
+   > needing open extraction ("the Nordic pilot" → a project id) is your job, on the slow
+   > path, from the records you were handed. Do not expect the resolver to have done it.
+
+   > **Provider shapes differ.** `ModelOption.thinking` is Anthropic-shaped
+   > (`adaptive` / `budget_tokens`). OpenAI uses leveled `reasoning.effort` instead —
+   > resolve that yourself per provider rather than assuming the Anthropic split.
 5. **Tier 2 next:** configure and compose existing primitives. The composer's job is
    arrangement and prop-filling, not invention.
 6. **Tier 3 is out of scope for this package.** On a genuine miss, yield
@@ -835,8 +845,11 @@ carrying a constraint set in turn one.
    This is the first thing anyone sees; treat it as a designed screen.
 4. **Manipulation → intent.** Click handlers emit `InputEvent { kind: "manipulation" }`.
    If the component's `ManipulationSpec.fastPath` returns patches, **apply them directly
-   and do not call the resolver.** Otherwise `describe()` it into a sentence and resolve.
-   This is the single most important wiring in the package.
+   and do not call the resolver.** Otherwise call `ManipulationSpec.describe()` and **put
+   the result on `InputEvent.description`** before resolving — you own the catalog and the
+   resolver does not, so skipping this drops it to a generic "user performed X on Y"
+   string and the classification signal degrades badly. This is the single most important
+   wiring in the package.
 5. **Render the confidence gate:** high → take the canvas; medium → offer it, do not
    impose; low → stay on rung one in text; strong runner-up (>0.25) → render the alternate
    as a visible affordance.

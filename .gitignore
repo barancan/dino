@@ -30,6 +30,9 @@ src/synthesis/provisional/
 connections.json
 corpus.local.json
 
+# agent worktrees — these are real git repos; never track them
+.claude/worktrees/
+
 # os / editor
 .DS_Store
 *.pem
