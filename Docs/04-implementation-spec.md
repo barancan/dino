@@ -106,7 +106,16 @@ LINEAR_API_KEY=
 DOCS_ROOT=
 DOCS_ALLOWLIST=          # comma-separated subfolders
 
-DINO_STORE_PATH=         # default: ./.dino/connections.json (gitignored, chmod 0600)
+DINO_STORE_PATH=         # default: ./.dino  (gitignored)
+```
+
+**Local store layout.** Agent E owns creating `.dino/` with correct permissions; other
+packages write beneath it and must not create it themselves.
+
+```
+.dino/
+├── connections.json     # E — secrets + settings, chmod 0600
+└── surfaces/            # G — pinned surfaces, one JSON per surface
 ```
 
 > **Security, and it is not negotiable.** Secrets live server-side only. The settings API
@@ -276,9 +285,24 @@ export interface ProviderSpec {
   test(secret: string, settings: unknown): Promise<{ ok: boolean; detail: string }>;
 }
 
+export interface ComposeInput {
+  intent: IntentResult;
+  state: SurfaceState | null;       // null on cold start
+  records: DataRecord[];            // already retrieved; the composer does not fetch
+  validator: PatchValidator;        // catalog-backed prop validation
+  model: string;                    // resolved from settings, not hardcoded
+}
+
+/** Tier 3 is out of scope for the composer. On a genuine catalog miss it reports the
+ *  need and stops — agent L consumes this later. */
+export type ComposeOutcome =
+  | { kind: "patches"; patches: SurfacePatch[] }
+  | { kind: "synthesis_needed"; need: string;
+      bestMatch: { type: string; confidence: number } | null };
+
 export interface ComposerProvider {
   id: ConnectionId;
-  composePatches(input: ComposeInput): AsyncIterable<SurfacePatch[]>;
+  compose(input: ComposeInput): AsyncIterable<ComposeOutcome>;
 }
 ```
 
@@ -331,6 +355,16 @@ export interface ManipulationSpec {
   fastPath?: (payload: unknown, state: SurfaceState) => SurfacePatch[] | null;
 }
 
+export interface RenderContext {
+  /** The shell holds live patches while this is non-idle (ADR 0006). A component with
+   *  any interactive affordance MUST call this, or data will change under the user's
+   *  hands. */
+  reportInteraction: (state: InteractionState) => void;
+  /** How a click becomes a sentence. Emits an InputEvent of kind "manipulation";
+   *  the shell tries fastPath first and only resolves if it returns null. */
+  emit: (action: string, payload: unknown) => void;
+}
+
 export interface ComponentSpec {
   type: string;                                    // unique catalog key
   tier: ComponentTier;
@@ -340,7 +374,14 @@ export interface ComponentSpec {
   modes: Mode[];                                   // which modes may use it
   propsSchema: z.ZodTypeAny;
   manipulations?: ManipulationSpec[];
-  render: (props: unknown) => ReactNode;
+  render: (props: unknown, ctx: RenderContext) => ReactNode;
+}
+
+/** Lets the surface engine validate props without depending on the UI package.
+ *  The catalog implements it; agent A receives it by injection. */
+export interface PatchValidator {
+  validateProps(type: string, props: unknown):
+    { ok: true } | { ok: false; error: string };
 }
 
 export interface ComponentCatalog {
@@ -380,6 +421,19 @@ export interface DataQuery {
 
 export interface ModeBinding { mode: Mode; componentTypes: string[] }
 
+/** Deterministic. No model input — see invariant 3. Every item carries the rules that
+ *  fired so the UI can say why it surfaced. */
+export type AttentionRule =
+  | "assigned" | "mentioned" | "review_requested" | "blocking_others"
+  | "stale_in_progress" | "due_soon_no_activity" | "stale_in_review";
+
+export interface AttentionItem {
+  record: DataRecord;
+  rules: AttentionRule[];
+  rank: number;
+  since: string;                    // when the triggering condition began
+}
+
 export interface CapabilityPack {
   id: string;
   adapters: DataAdapter[];
@@ -415,10 +469,15 @@ export interface ActionProposal {
 export interface ActionResult { ok: boolean; detail: string; recordId?: string }
 ```
 
+**The file set is exactly:** `surface.ts` · `intent.ts` · `credentials.ts` ·
+`provider.ts` · `lifecycle.ts` · `component.ts` · `pack.ts` · `action.ts` · `index.ts`.
+Contracts import `z` from `zod` and `ReactNode` from `react`; nothing else.
+
 **Done when:** `npm run build` and `npm run typecheck` pass on a scaffold that imports
 every contract; every type has a Zod schema and an inferred type; `src/contracts/index.ts`
-re-exports everything; a `Docs/decisions/` entry is added if any contract deviates from
-this spec.
+re-exports everything; **no type referenced by any Wave 1–3 package is missing** (check
+this against the agent sections before declaring done — a gap here blocks five agents); a
+`Docs/decisions/` entry is added if any contract deviates from this spec.
 
 ---
 
@@ -439,8 +498,9 @@ the loop. Build it like a data structure library.
    validation, none apply.
 3. `updateData` **may never restructure the component graph.** Enforce it; test it.
 4. Reject any patch referencing an unknown `ComponentId`. Never coerce.
-5. Validate props against the catalog schema before application (catalog injected, so
-   this package does not depend on C).
+5. Validate props against the component schema before application, via an injected
+   `PatchValidator`. **This package must not import from `src/ui/`** — the validator is how
+   A stays independent of C.
 6. `undo(state)` / `redo(state)` over an inverse stack.
 7. Provenance is maintained alongside `data` — writing a value without a `SourceRef` is
    allowed but flagged, and the flag is queryable.
@@ -496,8 +556,9 @@ what the ambient cold start ranks by, so **no model touches it** (invariant 3).
   recent activity · in review beyond N days.
 
 Staleness is **computed, never inferred** — that is the whole reason it is allowed to rank
-your morning. Thresholds come from settings with sane defaults. Every attention item
-carries the rule that produced it, so the UI can say *why* something surfaced.
+your morning. Thresholds come from settings with sane defaults. Emit `AttentionItem[]`,
+each carrying every `AttentionRule` that fired, so the UI can say *why* something
+surfaced.
 
 **Change detection** — adapters emit `ExternalChange` with patches. Poll at a configurable
 interval; webhooks would need a public callback URL a localhost POC does not have. Diff
@@ -565,8 +626,12 @@ primitive with no `fastPath` is inert in a shared file.
 
 **Live-data obligations** (ADR 0006) — these are contract requirements, not polish:
 
-- **Report `InteractionState`.** A primitive that does not will have values change under
-  the user's hands. Hover, selection and drag all count.
+- **Report `InteractionState`** via `RenderContext.reportInteraction`. A primitive that
+  does not will have values change under the user's hands. Hover, selection and drag all
+  count.
+- **Emit manipulations** via `RenderContext.emit(action, payload)`. That call is how a
+  click becomes a sentence; the shell tries `fastPath` first and only resolves when it
+  returns null.
 - **Mark changed values rather than swapping them silently.** The user must always be able
   to see what moved.
 - **Never remove a component whose record was deleted** — flag it as changed. The thing
@@ -637,8 +702,10 @@ and how to re-tune thresholds.
 
 **Requirements**
 
-1. **File-backed `CredentialStore`** at `DINO_STORE_PATH` (default `./.dino/connections.json`),
-   created with **`0600`** permissions, gitignored. Not encrypted — see the ADR for why we
+1. **File-backed `CredentialStore`** at `$DINO_STORE_PATH/connections.json` (default
+   `./.dino/connections.json`), created with **`0600`** permissions, gitignored. **E owns
+   creating the `.dino/` directory** — G writes pinned surfaces beneath it and must not
+   create it. Not encrypted — see the ADR for why we
    are honest about that rather than performing security.
 2. **Env bootstrap runs once.** On first start with an empty store, seed from env vars.
    Afterwards the store is authoritative and env is never read again. Record that the
@@ -707,8 +774,9 @@ to add a provider.
    D's resolver — retrieval before generation, without exception.
 5. **Tier 2 next:** configure and compose existing primitives. The composer's job is
    arrangement and prop-filling, not invention.
-6. **Tier 3 is out of scope for this package.** On a genuine miss, return a typed
-   `SynthesisNeeded` result. Agent L consumes it later.
+6. **Tier 3 is out of scope for this package.** On a genuine miss, yield
+   `ComposeOutcome` of kind `"synthesis_needed"` with the unmet need and the best
+   available match. Agent L consumes it later.
 7. **Continuity is honoured.** `extend` emits patches against the existing surface;
    `replace` tears down and rebuilds; `beside` opens a second surface. **`extend` is the
    default and the common case** — a composer that regenerates every turn has failed its
@@ -817,6 +885,12 @@ real work**, because a framework claim is a breadth claim.
    Linear. Report the distribution, not just a mean — the tail is where a tool becomes
    annoying. Tasks span at least: refine an issue, plan a cycle, chase an open question,
    triage the attention queue, prepare an update.
+
+   > **Sequencing.** Approved actions require K, which lands in Wave 3. Until then measure
+   > **turns-to-decision-ready** — turns until the surface holds everything needed to act —
+   > and record the hand-done baselines, which need no dino at all and should be captured
+   > early while the tasks are fresh. The headline number completes when K does; the
+   > harness is useful from the day it exists.
 1. **Confidence-vs-accuracy curve.** Build a labeled corpus of 200–500 utterances and
    manipulation events drawn from the **real** Linear and docs data, label gold modes, run
    them through D, and **plot confidence against accuracy.** Output the curve, not a single
