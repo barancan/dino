@@ -28,7 +28,8 @@ rather than the container of it.
 | [`Docs/01-architecture.md`](Docs/01-architecture.md) | The stack, the patch model, the component tiers |
 | [`Docs/02-research.md`](Docs/02-research.md) | The evidence base, with sources |
 | [`Docs/03-design-tokens.md`](Docs/03-design-tokens.md) | Visual language and measured values |
-| [`Docs/04-implementation-spec.md`](Docs/04-implementation-spec.md) | Phased build spec for parallel agents |
+| [`Docs/04-implementation-spec.md`](Docs/04-implementation-spec.md) | Full build spec — partly superseded, read the scope review first |
+| [`Docs/05-scope-review.md`](Docs/05-scope-review.md) | What was over-built, what got cut, what is actually left |
 | [`Docs/decisions/`](Docs/decisions/) | Seven ADRs for the choices that get re-litigated |
 
 ## What the POC is

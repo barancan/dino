@@ -751,6 +751,16 @@ to add a provider.
 
 ---
 
+> ### ⚠ Superseded in part by [`05-scope-review.md`](05-scope-review.md)
+>
+> This spec describes the **full** plan. Most of it is deliberately **cut** from the POC:
+> four of six modes, the docs pack, export (J), Tier 3 synthesis (L), the OpenAI provider,
+> four of five triage actions, the threshold UI and the cross-model comparison.
+>
+> The spec is kept intact because it is the design, and because the cut packages may come
+> back. **But do not build from it without reading the scope review first** — a framework
+> claim is proven by the seam, not by the coverage.
+
 # Wave 2 — sequenced by coupling, not by package
 
 **Read [ADR 0008](decisions/0008-vertical-slice-before-fan-out.md) before starting any of
