@@ -43,12 +43,13 @@ interfaces, not on hard problems.
      └── E connections ───────┘   │  │
                     │             │  │
   Wave 2            ├─────────────┴──┴── F composer
-                    ├──────────────────── G app shell + ambient
+                    ├──────────────────── G app shell + ambient  (action port → K)
                     ├──────────────────── H eval harness
-                    └──────────────────── I settings UI        (needs C + E)
+                    ├──────────────────── I settings UI        (needs C + E)
+                    └──────────────────── J export             (needs A + C)
                                               │
-  Wave 3                                      ├── J actions + approval
-                                              └── K synthesis + promotion  (needs J)
+  Wave 3                                      ├── K actions + approval
+                                              └── L synthesis + promotion  (needs K)
 ```
 
 **Critical path:** `contracts → A → F/G`. B, C, D, E and H parallelize off it.
@@ -66,6 +67,7 @@ dino/
 │   ├── api/compose/route.ts        # F
 │   ├── api/packs/[pack]/route.ts   # B
 │   ├── api/connections/**          # E
+│   ├── api/export/route.ts         # J
 │   ├── settings/page.tsx           # I
 │   ├── spec/page.tsx               # C — component spec page
 │   └── layout.tsx  page.tsx        # G
@@ -79,8 +81,9 @@ dino/
 │   ├── composer/                   # F
 │   ├── shell/                      # G
 │   ├── settings/                   # I
-│   ├── actions/                    # J
-│   └── synthesis/                  # K
+│   ├── export/                     # J
+│   ├── actions/                    # K
+│   └── synthesis/                  # L
 ├── evals/                          # H
 └── Docs/
 ```
@@ -279,6 +282,39 @@ export interface ComposerProvider {
 }
 ```
 
+### `src/contracts/lifecycle.ts`
+
+```ts
+export interface PinnedSurface {
+  id: string;
+  name: string;
+  pinnedAt: string;
+  state: SurfaceState;              // serialized losslessly
+}
+
+/** Emitted by adapters when upstream data moves. Same primitive as a user
+ *  manipulation — see ADR 0006. */
+export interface ExternalChange {
+  packId: string;
+  recordIds: string[];
+  at: string;
+  patches: SurfacePatch[];
+}
+
+/** The shell holds patches while this is non-idle. A primitive that does not report
+ *  its interaction state will have data change under the user's hands. */
+export type InteractionState = "idle" | "hovering" | "selecting" | "manipulating";
+
+export interface ExportManifest {
+  surfaceId: string;
+  asOf: string;                     // frozen timestamp, prominently rendered
+  componentTypes: string[];         // what gets tree-shaken in
+  recordCount: number;
+  sources: SourceRef[];             // disclosed to the user before the file is written
+  bytes: number;
+}
+```
+
 ### `src/contracts/component.ts`
 
 ```ts
@@ -451,10 +487,28 @@ pagination and rate limits; surface failures rather than returning empty arrays.
 - Expose `listFolders(root)` for the settings UI's folder picker — directory names only,
   never file contents.
 
+**Attention rules** — deterministic, and they live in the Linear pack's `core`. This is
+what the ambient cold start ranks by, so **no model touches it** (invariant 3).
+
+- *Explicit:* assigned to you · mentions you · review requested · you are the blocker on
+  something assigned to someone else.
+- *Staleness:* in-progress beyond N days without an update · due date approaching with no
+  recent activity · in review beyond N days.
+
+Staleness is **computed, never inferred** — that is the whole reason it is allowed to rank
+your morning. Thresholds come from settings with sane defaults. Every attention item
+carries the rule that produced it, so the UI can say *why* something surfaced.
+
+**Change detection** — adapters emit `ExternalChange` with patches. Poll at a configurable
+interval; webhooks would need a public callback URL a localhost POC does not have. Diff
+against last-seen records and emit **only** what moved — a full re-fetch that re-emits
+everything would flood the shell's queue and defeat the interaction-freeze discipline.
+
 **Tests:** Linear adapter against recorded fixtures (record once, commit, never hit the
 network in CI). Docs adapter against a fixture corpus, plus explicit tests that **a folder
 outside the allowlist is never indexed**, that an empty allowlist yields zero records, and
-that a traversal attempt is rejected.
+that a traversal attempt is rejected. Attention rules get a table test per rule with the
+originating rule asserted. Change detection emits only deltas, never the whole set.
 
 **Done when:** both adapters satisfy `DataAdapter`, fixtures are committed, the allowlist
 and traversal tests pass, and `Docs/packs.md` documents how to add a third pack.
@@ -494,7 +548,7 @@ Minimum catalog, mapped to modes:
 | `MetricTile` | MONITOR, INVESTIGATE |
 | `SourceTrace` | INVESTIGATE, SYNTHESIZE |
 | `DraftEditor` | DRAFT |
-| `ProposalCard` | all — the approval affordance (J wires behaviour; C builds the shell) |
+| `ProposalCard` | all — the approval affordance (K wires behaviour; C builds the shell) |
 
 Also build the **settings form primitives** agent I composes with — `SecretField`
 (write-only: shows a masked hint and a "replace" affordance, never a readable value),
@@ -506,7 +560,22 @@ Each component declaring interactivity must also declare its `ManipulationSpec[]
 including `describe` (renders the manipulation as a sentence) and, where the patch is
 unambiguous, `fastPath` (applies patches directly, bypassing the resolver). **`fastPath`
 coverage is what keeps p95 under 50ms for direct manipulation — treat it as a
-requirement, not an optimization.**
+requirement, not an optimization.** It is also what survives into an export, so a
+primitive with no `fastPath` is inert in a shared file.
+
+**Live-data obligations** (ADR 0006) — these are contract requirements, not polish:
+
+- **Report `InteractionState`.** A primitive that does not will have values change under
+  the user's hands. Hover, selection and drag all count.
+- **Mark changed values rather than swapping them silently.** The user must always be able
+  to see what moved.
+- **Never remove a component whose record was deleted** — flag it as changed. The thing
+  someone is reading does not vanish.
+- **Never reorder under an active pointer.**
+
+**Export obligations** (ADR 0007) — every primitive must render correctly with no network,
+no model, and no dino runtime. Nothing may reach for a font, an image or an endpoint at
+render time.
 
 Write `description` fields **for the model, not for humans**: Jev selects over them, so
 they must separate each component from its neighbours.
@@ -608,7 +677,7 @@ to add a provider.
 
 ---
 
-# Wave 2 — four agents
+# Wave 2 — five agents
 
 ## Agent F · Surface composer
 
@@ -639,7 +708,7 @@ to add a provider.
 5. **Tier 2 next:** configure and compose existing primitives. The composer's job is
    arrangement and prop-filling, not invention.
 6. **Tier 3 is out of scope for this package.** On a genuine miss, return a typed
-   `SynthesisNeeded` result. Agent K consumes it later.
+   `SynthesisNeeded` result. Agent L consumes it later.
 7. **Continuity is honoured.** `extend` emits patches against the existing surface;
    `replace` tears down and rebuilds; `beside` opens a second surface. **`extend` is the
    default and the common case** — a composer that regenerates every turn has failed its
@@ -647,6 +716,11 @@ to add a provider.
 8. **Stream the skeleton from partial arguments** (`input-streaming` tool-part state)
    before results exist. First skeleton under 1.5s.
 9. Every rendered value carries provenance. A value with no `SourceRef` is a bug.
+10. **Cross-pack evidence merges onto one surface, labelled by origin.** A question like
+    "why did the Nordic pilot slip?" draws on Linear issues *and* meeting notes, and both
+    land together with visible provenance. Connecting structured work items to the
+    unstructured thinking around them is the point of having two packs; the answer often
+    lives in a note no issue references.
 
 **Tests:** given a fixed `IntentResult` + `SurfaceState`, assert emitted patches; **assert
 that `extend` never emits `removeComponent` for components unrelated to the request**;
@@ -660,14 +734,27 @@ carrying a constraint set in turn one.
 
 ## Agent G · App shell and ambient cold start
 
-**Owns:** `app/layout.tsx`, `app/page.tsx`, `src/shell/**` · **Depends on A, C**
+**Owns:** `app/layout.tsx`, `app/page.tsx`, `src/shell/**` · **Depends on A, B, C**
 **Deps:** `ai` (`useChat`), `react`
+
+> **Forward dependency, handled deliberately.** The attention queue's in-place actions come
+> from K, which lands in Wave 3. Build the queue with action affordances **rendered and
+> visibly disabled**, wired to an injected action port that K implements. Do not stub them
+> as silently dead buttons, and do not block on K.
 
 1. **Two surfaces:** persistent canvas (primary) and transcript rail (secondary, warm
    temperature shift per the design doc). The rail is an instrument, not the container.
-2. **Ambient cold start.** The app opens on a composed `MONITOR` surface — never a blank
-   box, never an empty text field as the primary affordance. **Precompute on data change
-   and cache**, so open is instant; do not generate on page load.
+2. **Ambient cold start, two zones.** The app opens on a composed `MONITOR` surface —
+   never a blank box, never an empty text field as the primary affordance.
+   - **What needs you:** the attention queue from B's deterministic rules, ranked, each
+     item showing *why* it surfaced and **actionable in place** (K supplies the actions).
+     Getting from "this needs me" to "I did something about it" without leaving the home
+     page is the product's core claim.
+   - **Where things stand:** a status rollup for context — cycle health, what moved, what
+     is at risk.
+
+   **Precompute on data change and cache**, so open is instant. Do not generate on page
+   load.
 3. **First-run state.** With no connections configured, the cold start is a legible
    onboarding surface pointing at `/settings` — **not** an error, and not a blank canvas.
    This is the first thing anyone sees; treat it as a designed screen.
@@ -684,11 +771,27 @@ carrying a constraint set in turn one.
 7. **Escape hatch on every screen**, one keystroke to raw text.
 8. Motion per the design doc: word-by-word streaming, press/release asymmetry, progress
    inside the affordance that was touched.
+9. **Patch queue with interaction freeze** (ADR 0006). External changes from B arrive as
+   patches and apply live — *except* while `InteractionState` is non-idle, when they queue
+   and drain on release. **The thing the user is touching never moves while they are
+   touching it.** This is the single requirement that makes live data survivable; treat a
+   regression here as a P0.
+10. **Surface lifecycle.** Ephemeral by default, back and forward within a session, pin to
+    keep. A pinned surface serializes to `.dino/surfaces/` and reopens exactly as it was,
+    then goes live again against current data.
+11. **Export affordance** on every surface, handing off to J. Show the user what the file
+    will contain before it is written — same consent primitive as actions.
+
+**Performance note:** with live data, the reducer is on a hot path it was not originally
+sized for. If the queue drain ever causes a visible stall, raise it rather than
+debouncing around it — the fix belongs in A.
 
 **Tests:** fast-path manipulations never call `/api/resolve` (assert on the spy); each
 confidence band renders its correct treatment; every `IntentFailure.reason` renders its
 state; first-run with an empty store renders onboarding; keyboard-only traversal of the
-whole shell.
+whole shell. **Interaction freeze gets a dedicated suite:** patches arriving mid-hover,
+mid-selection and mid-drag must not apply until release, and must then apply in order.
+Pin/reopen round-trips a surface byte-identically.
 
 **Done when:** the app boots to a composed ambient surface, a click patches the canvas
 without a network round trip, and the canvas visibly amends rather than rebuilds across
@@ -698,16 +801,34 @@ five turns.
 
 **Owns:** `evals/**` · **Depends on A, B, D** · **Deps:** `vitest`, `playwright`
 
-**Report episode completion, not turn pass rate. That distinction is the thesis.**
+> Items 9 and 10 below exercise J and G respectively and land once those packages do.
+> Everything else is buildable immediately.
 
+**Headline number: turns-to-action.** The product claims it gets you to an action faster;
+that is measurable, and it is what we live or die by. **Episode completion is the
+integrity check** — fast and wrong is not the goal, and per-turn rates flatter a system
+that collapses at turn five.
+
+There is no scripted demo story to eval against. The task set is **broad and drawn from
+real work**, because a framework claim is a breadth claim.
+
+0. **Turns-to-action, against a hand-done baseline.** For each task: how many turns and how
+   long from cold start to an approved action, versus doing the same thing directly in
+   Linear. Report the distribution, not just a mean — the tail is where a tool becomes
+   annoying. Tasks span at least: refine an issue, plan a cycle, chase an open question,
+   triage the attention queue, prepare an update.
 1. **Confidence-vs-accuracy curve.** Build a labeled corpus of 200–500 utterances and
    manipulation events drawn from the **real** Linear and docs data, label gold modes, run
    them through D, and **plot confidence against accuracy.** Output the curve, not a single
    number — the gate is the product. Recommend thresholds from it. Track the
    `INVESTIGATE`/`COMPARE` confusion pair specifically.
-2. **Multi-turn episodes.** ~20 five-turn PM scenarios over the real corpus, run in a
-   browser against the DOM. **Assert the surface still answers the turn-five question.**
-   Report per-turn and per-episode rates separately.
+2. **Multi-turn episodes.** ~20 five-turn tasks over the real corpus, drawn from the
+   spread above rather than variations on one narrative, run in a browser against the DOM.
+   **Assert the surface still answers the turn-five question.** Report per-turn and
+   per-episode rates separately.
+2b. **Task coverage breadth.** How many distinct real PM tasks produce a usable interface
+   at all. Reported as context, **never optimized against** — breadth alone scores well on
+   twenty mediocre surfaces.
 3. **Latency, per stage, not global:** resolution p95 <100ms · manipulation→patch <50ms ·
    first skeleton <1.5s · full surface <4s.
 4. **Component tiering:** record the T1/T2/T3 split per session. Synthesis rate is the
@@ -721,10 +842,16 @@ five turns.
    learn from — make it one command.
 8. **Accessibility:** automated axe per mode, **plus a documented manual screen-reader
    traversal checklist** — automated audits are known to pass pages that fail real users.
+9. **Export fidelity:** for a sample of surfaces, export and assert the file renders and
+   its `fastPath` interactions still work **with the network disabled**. An export that
+   needs the internet is a failed export.
+10. **Interaction freeze under load:** drive external changes at a high rate while
+    scripted interaction runs, and assert nothing moves under the pointer.
 
-**Done when:** `npm run eval` produces a report with the confidence curve, per-turn and
-per-episode rates, the latency table, the tier split and the model comparison; and
-`evals/README.md` explains how to add a scenario.
+**Done when:** `npm run eval` produces a report leading with **turns-to-action against the
+baseline**, followed by the confidence curve, per-turn and per-episode rates, the latency
+table, the tier split, breadth and the model comparison; and `evals/README.md` explains how
+to add a task.
 
 ## Agent I · Settings UI
 
@@ -760,11 +887,53 @@ folder picker cannot select outside the root; keyboard-only completion of the wh
 **Done when:** a user with an empty store can configure every connection, test each one,
 choose folders and a model, and reach a working ambient surface without editing a file.
 
+## Agent J · Export
+
+**Owns:** `src/export/**`, `app/api/export/route.ts` · **Depends on A, C**
+**Deps:** `esbuild` · **Read [`ADR 0007`](decisions/0007-exportable-surfaces.md).**
+
+Any surface exports to **one self-contained HTML file** that opens anywhere — no network,
+no key, no dino install — and stays interactive for everything that does not need a model.
+
+This is the sharpest test the architecture has. It is only cheap because state is data,
+primitives are pure and `fastPath` is `(payload, state) → patches`. If it turns out to be
+hard, that is information about the architecture, not about this package — raise it.
+
+**Requirements**
+
+1. **Single file.** Bundle the frozen `SurfaceState`, the provenance map, the patch
+   reducer, the primitives, the tokens and the fonts into one `.html`.
+2. **Tree-shake to the component types actually present.** Not the whole catalog; the file
+   is meant to be sent to a person.
+3. **Zero network calls, asserted by test.** No CDN font, no analytics, no image fetch, no
+   API. The app loads Inter Variable remotely — the export must **subset and inline** it or
+   fall back to a system stack.
+4. **`fastPath` interactions work; model-dependent ones are absent, not broken.** A dead
+   button that silently does nothing is worse than no button. Anything requiring the
+   resolver or composer must not render an affordance at all.
+5. **Provenance degrades honestly.** Linear URLs resolve for anyone with access. Local
+   vault paths do **not** resolve for a recipient and must render as labelled references,
+   never as links that pretend to work.
+6. **"As of" is prominent, not a footnote.** An export is frozen while the live surface it
+   came from keeps moving; a reader must never mistake it for current.
+7. **Disclose before writing.** Show the `ExportManifest` — record count, which sources,
+   size — and get confirmation. The system proposes; the user approves.
+8. **Budget a few MB.** A surface that cannot fit is carrying more data than a reader can
+   use; say so rather than shipping a 40MB file.
+
+**Tests:** export a fixture surface, open it **with the network blocked**, assert it
+renders and that a `fastPath` filter and sort still work; assert the file contains **no
+credential, no key, and no record outside the surface**; assert no model-dependent
+affordance renders; assert the size budget; snapshot the manifest.
+
+**Done when:** a surface exports, opens offline in a clean browser profile, filters and
+sorts correctly, traces every value to a source, and states plainly when it was true.
+
 ---
 
 # Wave 3 — sequential
 
-## Agent J · Actions and approval
+## Agent K · Actions and approval
 
 **Owns:** `src/actions/**` · **Depends on F, G**
 
@@ -773,14 +942,24 @@ Implement intent-bubbling end to end. **Widgets propose; they never mutate.** A
 language — and nothing executes without explicit approval. Rejected proposals are
 recorded, not discarded; they are signal.
 
+**Scope is the triage set:** comment · assign · change status · set priority · add label.
+These are the verbs a morning review actually produces, each is one reversible operation
+with an obvious summary string, and they are what make the cold start's attention queue
+actionable in place. **Create and delete are out of scope** — creation is not what this
+product is arguing about, and irreversible operations add demo risk for no thesis value.
+
+Every `summarize()` string must read as plain language a person can check at a glance
+("Assign DINO-142 to Priya and set priority High"). If a summary needs a legend, the
+action is too compound.
+
 **Test the invariant directly:** no path from an `InputEvent` to `execute()` exists that
 does not pass through an approval. Write the test that tries to find one.
 
-## Agent K · Tier 3 synthesis and promotion
+## Agent L · Tier 3 synthesis and promotion
 
-**Owns:** `src/synthesis/**` · **Depends on J** · **Read [`ADR 0004`](decisions/0004-three-tier-components.md).**
+**Owns:** `src/synthesis/**` · **Depends on K** · **Read [`ADR 0004`](decisions/0004-three-tier-components.md).**
 
-Built last, on J's consent mechanism, so the exception is earned by observed misses rather
+Built last, on K's consent mechanism, so the exception is earned by observed misses rather
 than assumed.
 
 1. Triggered **only** by F's `SynthesisNeeded` — that is, low Tier 1 match confidence with
@@ -790,7 +969,7 @@ than assumed.
    generated code.
 3. It must declare a name and a Zod props schema, like any library citizen.
 4. It runs **sandboxed and marked `provisional`** until reviewed.
-5. **Promotion is an approval**, reusing J's mechanism. On approval it becomes Tier 1 and
+5. **Promotion is an approval**, reusing K's mechanism. On approval it becomes Tier 1 and
    is available to every future turn.
 6. Provisional components are **never committed** — `.gitignore` already excludes
    `src/synthesis/provisional/`.
@@ -827,3 +1006,6 @@ A package is done when **all** of these hold:
    switch.**
 8. **Secrets are write-only through every API. Nothing indexes what the user did not
    explicitly choose.**
+9. **Nothing moves under the user's hands.** Live patches wait for interaction to end.
+10. **Exports are frozen, self-contained and honest.** No network, no dead affordances, an
+    explicit "as of", and every value traceable.

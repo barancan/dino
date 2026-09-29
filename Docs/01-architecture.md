@@ -286,6 +286,61 @@ LLM latency is a function of output length.
 The skeleton is rendered from **partial tool arguments** (`input-streaming` tool-part
 state), before any result exists. The frame appears while the data is still arriving.
 
+## Surface lifecycle
+
+Surfaces are **ephemeral by default**. Back and forward work within a session; nothing
+survives a close unless the user pins it.
+
+**Pinning** serializes the surface (state, provenance, mode, revision) to the local store
+and names it. A pinned surface reopens exactly as it was, then goes live again against
+current data.
+
+Ephemeral-by-default rather than auto-save because most surfaces are thinking, not filing,
+and a workspace that keeps everything becomes a graveyard inside a week. **What gets
+pinned is signal** — the surface-level expression of the same ratchet that governs the
+component library.
+
+## Live data
+
+The canvas shows real data, and that data moves. Decision and rationale in
+[ADR 0006](decisions/0006-live-data-with-interaction-freeze.md); the mechanics:
+
+- Adapters detect change (polling at a configurable interval — webhooks need a public
+  callback URL, which a localhost POC does not have) and emit **patches**.
+- The shell holds a **patch queue** that drains when no interaction is active and holds
+  while the user is hovering, selecting or mid-manipulation.
+- Primitives **report interaction begin/end**. This is a Tier 1 contract obligation.
+- Changed values are **marked, not silently swapped**. Components bound to deleted records
+  are flagged, never removed from under the user. Sort order never changes under an active
+  pointer.
+
+The architectural payoff: **an external change and a user manipulation are the same
+primitive.** Both are patches against the same state. Liveness needs no new machinery — it
+exercises the machinery that already exists.
+
+## Export
+
+Any surface exports to **one self-contained HTML file**. See
+[ADR 0007](decisions/0007-exportable-surfaces.md).
+
+```
+export bundle = frozen SurfaceState (JSON)
+              + provenance map + "as of" timestamp
+              + the patch reducer          (pure, no deps)
+              + primitives actually used   (tree-shaken from the catalog)
+              + design tokens              (inlined CSS)
+              + fonts                      (subset + inlined, else system fallback)
+```
+
+Everything that does not need a model keeps working — `fastPath` is pure
+`(payload, state) → patches`, so filter, sort, expand and drill survive the trip. Anything
+requiring the resolver or composer is absent, not broken.
+
+Constraints that follow: no network calls of any kind; Linear provenance links resolve
+while local vault paths render as labelled references rather than links that pretend to
+work; the user sees what the file contains and confirms before it is written; a few MB
+budget.
+
 ## Connections and configuration
 
 **Every connection is configured at runtime in the app, not through environment

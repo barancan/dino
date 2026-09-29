@@ -29,17 +29,43 @@ rather than the container of it.
 | [`Docs/02-research.md`](Docs/02-research.md) | The evidence base, with sources |
 | [`Docs/03-design-tokens.md`](Docs/03-design-tokens.md) | Visual language and measured values |
 | [`Docs/04-implementation-spec.md`](Docs/04-implementation-spec.md) | Phased build spec for parallel agents |
-| [`Docs/decisions/`](Docs/decisions/) | ADRs for the choices that get re-litigated |
+| [`Docs/decisions/`](Docs/decisions/) | Seven ADRs for the choices that get re-litigated |
+
+## What the POC is
+
+**A working PM tool, not a scripted demo.** Point it at your real Linear and your real
+documents, and whatever the task is that day — refining an issue, planning a sprint,
+chasing an open question — it composes an interface fit for *that* task and gets you to
+an action faster than doing it by hand.
+
+A demo proves a narrative lands. A tool has to hold up against whatever you throw at it,
+which is the only evidence the primitives generalize.
+
+- **A home page that morphs.** Opens on what needs you and where things stand, ranked by
+  deterministic rules — no model decides what matters in your morning — and actionable in
+  place.
+- **A settings tab.** Link Linear, Claude, OpenAI, the Jev key and your local vault
+  directory. See *Configuration* below.
+- **Live surfaces.** Real data moves and the canvas moves with it — except whatever you
+  are currently touching, which never moves while you are touching it.
+- **Pin what's worth keeping.** Surfaces are disposable by default; pinning makes one
+  durable. What gets pinned tells us what deserves to become a built feature.
+- **Export to a single HTML file.** Frozen state, full provenance, an explicit "as of",
+  and still interactive — filter, sort, drill — with no network, no key and no dino
+  install. Send it to anyone.
+
+> Export is not a convenience feature. **If a generated surface still works when you send
+> it to someone, it was an interface. If it only survives as a screenshot, it was always
+> a picture.**
+
+## How we know it works
+
+Headline metric is **turns-to-action, benchmarked against doing the same task by hand in
+Linear.** Episode completion is the integrity check — fast and wrong is not the goal.
 
 ## Status
 
 Pre-implementation. Documentation complete; Wave 0 (shared contracts) not yet started.
-
-## Demo domain
-
-A PM/knowledge workspace over **real** data — the Linear API and a local markdown
-corpus. No faked integrations. The demo exists to prove the framework primitives are
-real; the framework is the deliverable.
 
 ## Configuration
 

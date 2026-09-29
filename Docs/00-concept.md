@@ -144,9 +144,16 @@ to your hands as readily as to your sentences.
 ## Scope
 
 The deliverable is a **framework**: a set of primitives other teams and agents can point
-at their own domain. The demo is a PM/knowledge workspace over real data — the Linear
-API and a local markdown corpus, no faked integrations. The demo exists to prove the
-primitives are real.
+at their own domain.
+
+The POC is **a working PM tool, not a scripted demo.** You point it at your real Linear
+and your real documents, and whatever the task is that day — refining an issue, planning
+a sprint, chasing down an open question — it composes an interface fit for *that* task
+and gets you to an action faster than doing it by hand.
+
+That distinction matters more than it sounds. A demo proves a narrative lands. A tool has
+to hold up against whatever you throw at it, which is the only evidence that the
+primitives generalize. There is no happy path to rehearse.
 
 ## The four principles
 
@@ -178,12 +185,35 @@ classification can ever, by itself, cause an effect.
 ## The interaction model
 
 - **Never a blank box.** Cold start is ambient: the workspace opens already composed,
-  showing what changed.
+  showing what needs you and where things stand — close enough to act from.
 - **The canvas persists and accumulates.** Twenty minutes in you have one artifact you
   built together, not fourteen answers you scrolled past.
 - **Chat is demoted from container to instrument.** Always reachable, one keystroke,
   never the only way in.
 - **Always a drop to raw text.** The escape hatch is a feature, not an admission.
+- **The surface is live.** Real data moves and the canvas moves with it. What never moves
+  is the thing you are currently touching — patches queue while you interact and drain
+  when you let go. See [ADR 0006](decisions/0006-live-data-with-interaction-freeze.md).
+- **Surfaces are disposable, until you keep one.** Most are thinking, not filing. Pinning
+  makes one durable — and what gets pinned is the clearest signal we have about what
+  deserves to become a built feature.
+
+## Export is the proof
+
+Any surface exports to a **single self-contained HTML file**: frozen state, full
+provenance, an explicit "as of" time, and no network, no key and no dino install
+required. It stays interactive for everything that does not need a model — filter, sort,
+expand, drill.
+
+This is not a convenience feature. It is the sharpest test the thesis has:
+
+> **If a generated surface still works when you send it to someone, it was an interface.
+> If it only survives as a screenshot, it was always a picture.**
+
+It is also nearly free, and *that* is the validation. Surface state is data, primitives
+are pure, `fastPath` is already `(payload, state) → patches`, and the reducer has no
+dependencies. An export is those four things in one file. Under regenerate-per-turn or
+server-streamed trees it would be impossible rather than cheap.
 
 ## Invariants
 
@@ -221,9 +251,18 @@ enforced by structure rather than convention.
 
 ## Success criteria
 
-The thesis is measured by **episode completion, not turn pass rate.** That distinction
-is the entire argument.
+**Headline: turns-to-action, benchmarked against doing the same task by hand in Linear.**
+The product's claim is that it gets you to an action faster. That is a measurable claim,
+and it should be the number we live or die by.
 
-Secondary, and nearly as important: **synthesis rate should trend toward zero** per
-domain as the library ratchets. If it does not, the catalog is wrong somewhere we can
-point at.
+**Integrity check: episode completion, not turn pass rate.** Fast and wrong is not the
+goal, and the 74.9%→37.3% collapse is what the architecture exists to defend against.
+Speed without this number means nothing.
+
+**Long-run health: synthesis rate should trend toward zero** per domain as the library
+ratchets. If it does not, the catalog is wrong somewhere we can point at.
+
+**Breadth, reported but not optimized:** how many distinct real PM tasks produce a usable
+interface at all. A framework claim is a breadth claim — but breadth alone would score
+well on twenty mediocre surfaces, so it is context for the numbers above, never a
+substitute for them.
