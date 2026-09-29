@@ -1,0 +1,22 @@
+[
+  {
+    "id": "comment-1",
+    "issueId": "issue-107",
+    "body": "Looks like [@Baran](mention://user/user-1) hit this too — can you confirm?",
+    "author": { "id": "user-2", "name": "Priya", "email": "priya@example.com" },
+    "createdAt": "2026-09-27T10:00:00.000Z",
+    "updatedAt": "2026-09-27T10:00:00.000Z",
+    "url": "https://linear.app/dino/issue/DINO-107#comment-1",
+    "mentionedUserIds": ["user-1"]
+  },
+  {
+    "id": "comment-2",
+    "issueId": "issue-101",
+    "body": "Started on this, will push a draft today.",
+    "author": { "id": "user-1", "name": "Baran", "email": "baran@example.com" },
+    "createdAt": "2026-09-24T09:05:00.000Z",
+    "updatedAt": "2026-09-24T09:05:00.000Z",
+    "url": "https://linear.app/dino/issue/DINO-101#comment-2",
+    "mentionedUserIds": []
+  }
+]

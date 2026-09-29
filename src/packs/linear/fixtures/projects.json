@@ -1,0 +1,13 @@
+[
+  {
+    "id": "project-poc",
+    "name": "dino POC",
+    "description": "Ambient shell over Linear + local docs.",
+    "state": "started",
+    "url": "https://linear.app/dino/project/dino-poc",
+    "targetDate": "2026-10-15",
+    "createdAt": "2026-09-01T09:00:00.000Z",
+    "updatedAt": "2026-09-26T09:00:00.000Z",
+    "leadId": "user-2"
+  }
+]
