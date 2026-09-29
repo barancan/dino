@@ -163,7 +163,15 @@ export function formatReportMarkdown(report: Report): string {
   }
   lines.push(``);
   const agg = report.turnsToDecisionReady.aggregate;
-  lines.push(`Aggregate: episode completion ${(agg.episodeCompletionRate * 100).toFixed(0)}% · mean turns-to-decision-ready ${agg.meanTurnsToDecisionReady?.toFixed(2) ?? "n/a"} · turn pass rate ${agg.turnPassRate === null ? "n/a" : (agg.turnPassRate * 100).toFixed(0) + "%"}`);
+  const composerIsStub = report.gaps.some((g) => g.includes("stub-composer.ts"));
+  // A number that can be quoted out of context must carry its caveat INLINE, not
+  // in a section header. "Episode completion 100%" screenshots beautifully and
+  // means nothing while the composer is a scripted stub — so it does not get to
+  // appear without saying so in the same sentence.
+  const episodeQualifier = composerIsStub
+    ? " (SCRIPTED STUB — measures the harness, not the product)"
+    : "";
+  lines.push(`Aggregate: episode completion ${(agg.episodeCompletionRate * 100).toFixed(0)}%${episodeQualifier} · mean turns-to-decision-ready ${agg.meanTurnsToDecisionReady?.toFixed(2) ?? "n/a"} · turn pass rate ${agg.turnPassRate === null ? "n/a" : (agg.turnPassRate * 100).toFixed(0) + "%"}`);
   lines.push(`Hand-done baseline: mean ${report.turnsToDecisionReady.baselineSummary.meanTurns.toFixed(1)} turns / ${report.turnsToDecisionReady.baselineSummary.meanMinutes.toFixed(1)} min (estimated, not stopwatch-measured — see corpus/baselines.ts)`);
   lines.push(``);
 

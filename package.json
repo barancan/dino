@@ -12,7 +12,8 @@
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "eval": "vitest run evals/report.eval.test.ts"
   },
   "dependencies": {
     "@linear/sdk": "^97.0.0",

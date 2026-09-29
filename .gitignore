@@ -21,6 +21,7 @@ coverage/
 
 # eval artifacts
 evals/runs/
+evals/reports/
 evals/*.local.json
 
 # synthesized components awaiting promotion (provisional, never committed)
