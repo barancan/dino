@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { inputEventSchema } from "@/contracts/intent";
 import { modeSchema, surfaceStateSchema } from "@/contracts/surface";
-import { createFixtureCredentialStore, resolveIntent } from "@/resolver";
+import { resolveIntent } from "@/resolver";
+import { credentialStore } from "@/connections";
 
 /**
  * `POST /api/resolve` — the only path to Jev (ADR 0002). Server-side only:
@@ -17,11 +18,16 @@ import { createFixtureCredentialStore, resolveIntent } from "@/resolver";
  * failed" indistinguishable from "our own route is broken". Only a genuinely
  * malformed REQUEST (this route's own input, not Jev's output) gets 400.
  *
- * The CredentialStore here is the fixture in src/resolver/credential-store.fixture.ts,
- * standing in for Agent E's real persisted store, which doesn't exist in this
- * worktree yet. It starts fully unconfigured — no live Typesafe key exists —
- * so today every call correctly returns IntentFailure{reason:"not_configured"}.
- * Swapping in the real store later is a one-line change to this import.
+ * The CredentialStore here is Agent E's real, file-backed store
+ * (`src/connections/store.ts`) — wired in by agent F/G while building the
+ * MONITOR vertical slice (ADR 0008). Previously this imported the resolver's
+ * own fixture, which meant a key saved through `/api/connections` was never
+ * visible here: two separate in-memory stores, permanently disagreeing. That
+ * is exactly the "semantic gap invisible to a type audit" ADR 0008 predicts —
+ * every type lined up, but the wiring was wrong. With no key configured this
+ * still returns `IntentFailure{reason:"not_configured"}`, honestly, but it
+ * now becomes `configured` the moment the user saves a Typesafe key in
+ * Settings, which the fixture could never do.
  */
 
 const requestSchema = z.object({
@@ -34,10 +40,6 @@ const requestSchema = z.object({
    *  that cap. */
   recentIntents: z.array(modeSchema).default([]),
 });
-
-// One store per server process. A fixture today; swapped for Agent E's real
-// CredentialStore without touching resolveIntent or its callers.
-const credentialStore = createFixtureCredentialStore();
 
 export async function POST(request: Request) {
   let body: unknown;
