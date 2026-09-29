@@ -1,0 +1,46 @@
+import { z } from "zod";
+import { TypeSafeClient } from "@typesafe-ai/sdk";
+import type { ProviderSpec } from "@/contracts";
+import { JEV_DEFAULT_MODEL } from "@/contracts";
+import { errorMessage } from "../util";
+
+/** Jev is pinned, not user-selectable in this POC (ADR 0002: never `jev-latest`).
+ *  No other settings apply. */
+export const typesafeSettingsSchema = z.object({}).strict();
+
+/**
+ * Jev is a classifier (`systemOne`), not a chat/generation model — `contextWindow`,
+ * `thinking` and `forcedToolChoice` are inherited from the shared `ModelOption`
+ * shape for UI uniformity but are not meaningful here and are not sourced from any
+ * Typesafe documentation. The composer (Agent F) does not consume this entry; only
+ * `id` and `label` are used by the settings UI. Flagged in the report rather than
+ * presented as verified.
+ */
+export const TYPESAFE_MODELS = [
+  {
+    id: JEV_DEFAULT_MODEL,
+    label: "Jev 1.13.0",
+    contextWindow: 200_000,
+    thinking: "adaptive",
+    forcedToolChoice: true,
+    notes: "Placeholder shape — Jev is a classifier, not a generation model. Pinned; not user-selectable.",
+  },
+] as const;
+
+/** `models.list()` — a cheap authenticated call with no side effects. */
+export const typesafeProvider: ProviderSpec = {
+  id: "typesafe",
+  label: "Typesafe",
+  models: TYPESAFE_MODELS,
+  defaultModel: JEV_DEFAULT_MODEL,
+  settingsSchema: typesafeSettingsSchema,
+  async test(secret) {
+    try {
+      const client = new TypeSafeClient({ apiKey: secret, timeout: 8000 });
+      const models = await client.models.list();
+      return { ok: true, detail: `Typesafe API reachable (${models.length} model(s) available).` };
+    } catch (err) {
+      return { ok: false, detail: `Could not reach the Typesafe API: ${errorMessage(err)}` };
+    }
+  },
+};
