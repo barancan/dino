@@ -19,17 +19,24 @@ export const modelOptionSchema = z.object({
   label: z.string(),
   contextWindow: z.number().int().positive(),
   /**
-   * How this model takes thinking configuration. Current models take
-   * { type: "adaptive" }; Haiku 4.5 still takes budget_tokens. The composer must
-   * resolve this per model rather than hardcoding one shape.
+   * ANTHROPIC MESSAGES API ONLY. Current models take { type: "adaptive" };
+   * Haiku 4.5 still takes budget_tokens, so the composer resolves this per model
+   * rather than hardcoding one shape.
+   *
+   * Absent means this concept does not apply to the model — OpenAI uses leveled
+   * `reasoning.effort` instead, and a classifier has no thinking configuration at
+   * all. Do not invent a value to fill the field; absence is the honest answer,
+   * and the composer branches per provider regardless.
    */
-  thinking: z.enum(["adaptive", "budget_tokens"]),
+  thinking: z.enum(["adaptive", "budget_tokens"]).optional(),
   /**
-   * False means tool_choice "any"/{type:"tool"} returns a 400 on this model.
-   * The composer therefore uses tool_choice "auto" + strict:true + an explicit
-   * instruction naming the tool, which is valid across the whole allowlist.
+   * False means tool_choice "any"/{type:"tool"} returns a 400 on this model, so
+   * the composer uses tool_choice "auto" + strict:true + an explicit instruction
+   * naming the tool — valid across the whole allowlist.
+   *
+   * Absent means the model takes no tools at all.
    */
-  forcedToolChoice: z.boolean(),
+  forcedToolChoice: z.boolean().optional(),
   notes: z.string().optional(),
 });
 export type ModelOption = z.infer<typeof modelOptionSchema>;
@@ -97,7 +104,6 @@ export const OPENAI_MODELS: readonly ModelOption[] = [
     id: "gpt-6-sol",
     label: "GPT-6 Sol",
     contextWindow: 1_050_000,
-    thinking: "adaptive",
     forcedToolChoice: true,
     notes:
       "Default. Built for complex coding and agentic workflows. reasoning.effort: " +

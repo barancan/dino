@@ -43,8 +43,14 @@ quirks the composer must not hardcode — `thinking: "adaptive" | "budget_tokens
 and `forcedToolChoice`, which is `false` for `claude-fable-5-1` where a forced
 `tool_choice` returns a 400.
 
-`OPENAI_MODELS` is deliberately empty. Agent E populates it against OpenAI's
-current documentation; inventing ids here would ship a runtime 404 as a constant.
+`OPENAI_MODELS` was populated by agent E against OpenAI's live documentation
+rather than from memory.
+
+**`thinking` and `forcedToolChoice` are optional on purpose.** They are Anthropic
+Messages API concepts. OpenAI uses leveled `reasoning.effort`; a classifier like
+Jev has neither. Absence is the honest answer — do not invent a value to fill the
+field, because a plausible-looking placeholder is worse than a gap a reader can
+see. The composer branches per provider regardless.
 
 **`AttentionItem.rules` has `.min(1)`.** An item with no rule fired has no
 business ranking someone's morning.

@@ -314,6 +314,24 @@ The canvas shows real data, and that data moves. Decision and rationale in
   are flagged, never removed from under the user. Sort order never changes under an active
   pointer.
 
+### Canonical record paths
+
+An adapter emits `SurfacePatch[]`, but it has no visibility into which surface is showing
+its records or which components are bound to them. The convention that resolves this,
+adopted from agent B's implementation:
+
+```
+/packs/<packId>/records/<recordId>
+```
+
+Adapters write `updateData` at that path and know nothing further. Components bind to it
+through the data layer. A record that disappears upstream gets `fields.deletedAt` merged
+in rather than being dropped, so a bound component can flag it instead of vanishing from
+under the user (ADR 0006).
+
+This is the separate-data-model payoff arriving exactly where it was supposed to: because
+values live apart from structure, a source of change needs to know nothing about layout.
+
 The architectural payoff: **an external change and a user manipulation are the same
 primitive.** Both are patches against the same state. Liveness needs no new machinery — it
 exercises the machinery that already exists.

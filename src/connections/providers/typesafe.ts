@@ -20,10 +20,16 @@ export const TYPESAFE_MODELS = [
   {
     id: JEV_DEFAULT_MODEL,
     label: "Jev 1.13.0",
-    contextWindow: 200_000,
-    thinking: "adaptive",
-    forcedToolChoice: true,
-    notes: "Placeholder shape — Jev is a classifier, not a generation model. Pinned; not user-selectable.",
+    /**
+     * Real, from Docs/02-research.md section 2: 64k tokens per request, of which
+     * 32k covers the state plus the longest single question.
+     */
+    contextWindow: 64_000,
+    // thinking / forcedToolChoice are deliberately absent. Jev is a classifier —
+    // it generates no text and takes no tools, so those fields do not apply.
+    notes:
+      "Classifier, not a generation model. 64k per request; 32k for state plus " +
+      "the longest question. Pinned, not user-selectable.",
   },
 ] as const;
 

@@ -11,6 +11,7 @@ import {
   interactionStateSchema,
   inputEventSchema,
   ANTHROPIC_MODELS,
+  OPENAI_MODELS,
   ANTHROPIC_DEFAULT_MODEL,
   JEV_DEFAULT_MODEL,
   MODES,
@@ -179,6 +180,13 @@ describe("model allowlist", () => {
     const fable = ANTHROPIC_MODELS.find((m) => m.id === "claude-fable-5-1");
     expect(haiku?.thinking).toBe("budget_tokens");
     expect(fable?.forcedToolChoice).toBe(false);
+  });
+
+  it("does not let a non-Anthropic model borrow Anthropic's thinking shape", () => {
+    // thinking is a Messages API concept. OpenAI uses leveled reasoning.effort and
+    // a classifier has neither. A plausible-looking placeholder is worse than a
+    // gap a reader can see.
+    for (const m of OPENAI_MODELS) expect(m.thinking).toBeUndefined();
   });
 
   it("pins Jev rather than tracking an alias", () => {
