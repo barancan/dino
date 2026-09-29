@@ -751,7 +751,24 @@ to add a provider.
 
 ---
 
-# Wave 2 — five agents
+# Wave 2 — sequenced by coupling, not by package
+
+**Read [ADR 0008](decisions/0008-vertical-slice-before-fan-out.md) before starting any of
+this.** Wave 1's five-way parallel fan-out worked because its packages were genuinely
+independent. Wave 2's are not, so the shape changes:
+
+| Stage | What runs | Why |
+|---|---|---|
+| **2a, now, parallel** | **I** settings UI · **H** eval harness | Genuinely disjoint; consume contracts five implementations have exercised |
+| **2b, then, single package** | **Vertical slice** — `MONITOR` end to end: resolver → composer → shell → rendered surface | F and G share the patch-streaming boundary; neither is testable without assuming the other. Build it once rather than specifying it twice |
+| **2c, then, parallel** | **F** remaining modes · **G** remaining shell · **J** export | Against a boundary that exists, reusing the slice's render path |
+
+The package sections below stand as written — they are the specification for *what* each
+package must do. ADR 0008 changes *when and together with what* they get built.
+
+---
+
+# Wave 2 packages
 
 ## Agent F · Surface composer
 
