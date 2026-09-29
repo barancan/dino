@@ -7,6 +7,7 @@ import type { IntentResult } from "@/contracts/intent";
 import { createAnthropicComposer } from "./anthropicComposer";
 import { ComposerProviderError } from "./errors";
 import { COMPOSE_TOOL_NAME } from "./patchSchema";
+import { PROSE_TOOL_NAME } from "./proseSchema";
 
 function sseStream(frames: string[]): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();
@@ -55,7 +56,7 @@ const catalog: ComponentSpec[] = [
 
 const passValidator: PatchValidator = { validateProps: () => ({ ok: true }) };
 
-function fixtureIntent(): IntentResult {
+function fixtureIntent(overrides: Partial<IntentResult> = {}): IntentResult {
   return {
     mode: { choice: "MONITOR", probabilities: { MONITOR: 0.9 }, confidence: 0.9 },
     rung: { choice: "card", probabilities: { card: 0.8 }, confidence: 0.8 },
@@ -64,7 +65,12 @@ function fixtureIntent(): IntentResult {
     slots: {},
     latencyMs: 10,
     modelVersion: "jev-1.13.0",
+    ...overrides,
   };
+}
+
+function textRungIntent(): IntentResult {
+  return fixtureIntent({ rung: { choice: "text", probabilities: { text: 0.9 }, confidence: 0.9 } });
 }
 
 function fixtureInput(overrides: Partial<ComposeInput> = {}): ComposeInput {
@@ -186,6 +192,79 @@ describe("createAnthropicComposer", () => {
       // Depth lives inside output_config, not top-level.
       expect(body.output_config).toMatchObject({ effort: expect.any(String) });
       expect(body.effort).toBeUndefined();
+    });
+  });
+
+  describe("rung one — prose", () => {
+    function textRungIntent(): IntentResult {
+      return { ...fixtureIntent(), rung: { choice: "text", probabilities: { text: 0.9 }, confidence: 0.9 } };
+    }
+
+    it("offers ONLY the prose tool, never the patch tool — structural, not a prompt suggestion", async () => {
+      let capturedBody: Record<string, unknown> | null = null;
+      const fetchImpl = vi.fn(async (_url: string, init: RequestInit) => {
+        capturedBody = JSON.parse(init.body as string) as Record<string, unknown>;
+        const toolJson = JSON.stringify({ text: "Nothing is overdue right now.", sources: [] });
+        return new Response(toolUseStream(toolJson, { toolName: PROSE_TOOL_NAME }), { status: 200 });
+      });
+      const composer = createAnthropicComposer({ apiKey: "sk-test", catalogFor: () => catalog, fetchImpl: fetchImpl as unknown as typeof fetch });
+      await drain(composer.compose(fixtureInput({ intent: textRungIntent() })));
+
+      const tools = (capturedBody as unknown as Record<string, unknown>).tools as Array<Record<string, unknown>>;
+      expect(tools).toHaveLength(1);
+      expect(tools[0]!.name).toBe(PROSE_TOOL_NAME);
+    });
+
+    it("never calls catalogFor or Tier 1 selection for a rung-one turn — no component gets placed either way", async () => {
+      const catalogFor = vi.fn(() => catalog);
+      const tierOneCaller = vi.fn();
+      const toolJson = JSON.stringify({ text: "x", sources: [] });
+      const fetchImpl = vi.fn(async () => new Response(toolUseStream(toolJson, { toolName: PROSE_TOOL_NAME }), { status: 200 }));
+
+      const composer = createAnthropicComposer({
+        apiKey: "sk-test",
+        catalogFor,
+        tierOne: { caller: tierOneCaller as never, model: "jev-1.13.0" },
+        fetchImpl: fetchImpl as unknown as typeof fetch,
+      });
+      await drain(composer.compose(fixtureInput({ intent: textRungIntent() })));
+
+      expect(catalogFor).not.toHaveBeenCalled();
+      expect(tierOneCaller).not.toHaveBeenCalled();
+    });
+
+    it("yields exactly one {kind:'prose'} outcome, with citations filtered against the real records", async () => {
+      const records: ComposeInput["records"] = [
+        { id: "r1", packId: "linear", kind: "issue", title: "Issue r1", updatedAt: "2026-09-01T00:00:00Z", fields: {}, source: { packId: "linear", recordId: "r1", label: "Issue r1" } },
+      ];
+      const toolJson = JSON.stringify({
+        text: "r1 is stale.",
+        sources: [
+          { packId: "linear", recordId: "r1", label: "Issue r1", href: null },
+          { packId: "linear", recordId: "fabricated", label: "Not real", href: null },
+        ],
+      });
+      const fetchImpl = vi.fn(async () => new Response(toolUseStream(toolJson, { toolName: PROSE_TOOL_NAME }), { status: 200 }));
+      const composer = createAnthropicComposer({ apiKey: "sk-test", catalogFor: () => catalog, fetchImpl: fetchImpl as unknown as typeof fetch });
+
+      const outcomes = await drain(composer.compose(fixtureInput({ intent: textRungIntent(), records })));
+      expect(outcomes).toEqual([{ kind: "prose", text: "r1 is stale.", sources: [{ packId: "linear", recordId: "r1", label: "Issue r1" }] }]);
+    });
+
+    it("rejects when the model calls the patch tool instead of the prose tool on a rung-one turn", async () => {
+      const toolJson = JSON.stringify({ patches: [{ op: "setMode", mode: "MONITOR" }] });
+      const fetchImpl = vi.fn(async () => new Response(toolUseStream(toolJson, { toolName: COMPOSE_TOOL_NAME }), { status: 200 }));
+      const composer = createAnthropicComposer({ apiKey: "sk-test", catalogFor: () => catalog, fetchImpl: fetchImpl as unknown as typeof fetch });
+
+      await expect(drain(composer.compose(fixtureInput({ intent: textRungIntent() })))).rejects.toThrow(ComposerProviderError);
+    });
+
+    it("rejects a malformed prose tool call rather than yielding a best-effort guess", async () => {
+      const toolJson = JSON.stringify({ text: "" }); // missing `sources`, empty text
+      const fetchImpl = vi.fn(async () => new Response(toolUseStream(toolJson, { toolName: PROSE_TOOL_NAME }), { status: 200 }));
+      const composer = createAnthropicComposer({ apiKey: "sk-test", catalogFor: () => catalog, fetchImpl: fetchImpl as unknown as typeof fetch });
+
+      await expect(drain(composer.compose(fixtureInput({ intent: textRungIntent() })))).rejects.toThrow(ComposerProviderError);
     });
   });
 });

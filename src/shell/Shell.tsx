@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AttentionItem } from "@/contracts/pack";
-import type { ComponentId, SurfacePatch, SurfaceState } from "@/contracts/surface";
+import type { ComponentId, SourceRef, SurfacePatch, SurfaceState } from "@/contracts/surface";
 import type { InputEvent, IntentFailure, Mode, ResolveOutcome } from "@/contracts/intent";
+import type { ComposeOutcome } from "@/contracts/provider";
 import type { RenderContext } from "@/contracts/component";
 import { catalog } from "@/ui";
 import { createHistory, commit, type SurfaceHistory } from "@/surface";
@@ -22,11 +23,29 @@ const validator = createCatalogValidator(catalog);
 const ATTENTION_POLL_MS = 20_000;
 const RECENT_INTENTS_MAX = 3;
 
+/**
+ * What the COMPOSER actually did, kept separate from `Gate` (what the
+ * RESOLVER's confidence said to do — Docs/composer-shell.md's "boundary"
+ * distinction carried into the transcript's own state shape). A rung-one
+ * ("text") turn now always reaches the composer too — see
+ * `runCompose`'s `switch` below — so `"prose"` can show up regardless of
+ * `Gate.primary`, and `"ignoredMismatch"` is the honest label for the one
+ * case that shouldn't normally happen (the composer returned patches for a
+ * turn the gate said belonged on rung one).
+ */
+type ComposeDisplay =
+  | { kind: "applied" }
+  | { kind: "offered" }
+  | { kind: "ignoredMismatch" }
+  | { kind: "prose"; text: string; sources: SourceRef[] }
+  | { kind: "synthesisNeeded"; need: string };
+
 interface TranscriptTurn {
   id: string;
   label: string;
   at: string;
   outcome: "resolving" | "composing" | Gate | { kind: "route_failure"; reason: string; detail: string };
+  compose?: ComposeDisplay;
 }
 
 export function Shell({ initialState, initialAttentionItems }: { initialState: SurfaceState; initialAttentionItems: AttentionItem[] }) {
@@ -75,14 +94,13 @@ export function Shell({ initialState, initialAttentionItems }: { initialState: S
       const g = gate(intent);
       if (g.kind !== "result") return;
 
-      if (g.result.primary === "text") {
-        // Rung one: no canvas change. See Docs/composer-shell.md, "What I
-        // could not do" — a dedicated prose-answer path is out of scope for
-        // this composer (its contract only emits patches/synthesis_needed).
-        setTranscript((t) => t.map((turn) => (turn.id === turnId ? { ...turn, outcome: g } : turn)));
-        return;
-      }
-
+      // Every resolved turn reaches the composer now, including rung one
+      // ("text") — that used to be a silent no-op (Docs/composer-shell.md's
+      // sharpest gap): there was no `ComposeOutcome` variant for "just a
+      // sentence", so a `text`-gated turn resolved correctly and then did
+      // nothing. `ComposeOutcome`'s `"prose"` variant is that answer; the
+      // `switch` below is what actually renders it, in the rail, never the
+      // canvas.
       setTranscript((t) => t.map((turn) => (turn.id === turnId ? { ...turn, outcome: "composing" } : turn)));
       try {
         const response = await fetch("/api/compose", {
@@ -90,26 +108,55 @@ export function Shell({ initialState, initialAttentionItems }: { initialState: S
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ intent, state: history.state }),
         });
-        let finalPatches: SurfacePatch[] | null = null;
+        let finalOutcome: ComposeOutcome | null = null;
         for await (const frame of readNdjson<ComposeFrame>(response)) {
           if (!frame.ok) {
             setTranscript((t) => t.map((turn) => (turn.id === turnId ? { ...turn, outcome: { kind: "route_failure", reason: frame.reason, detail: frame.detail } } : turn)));
             return;
           }
-          if (frame.outcome.kind === "patches" && frame.final) {
-            finalPatches = frame.outcome.patches;
+          if (frame.final) finalOutcome = frame.outcome;
+        }
+        if (!finalOutcome) return;
+
+        // Exhaustive on `ComposeOutcome["kind"]` — a `never`-typed default
+        // means adding a fourth variant to the contract is a TYPE ERROR
+        // here, not a silently dropped branch. That's the exact failure
+        // mode that let "prose" go unhandled before: the contract changed,
+        // nothing here noticed.
+        let compose: ComposeDisplay;
+        switch (finalOutcome.kind) {
+          case "patches": {
+            if (g.result.primary === "take") {
+              drainOrQueue(finalOutcome.patches);
+              compose = { kind: "applied" };
+            } else if (g.result.primary === "offer") {
+              // "medium → offer it, do not impose" — held for an explicit Apply.
+              setOffered({ label, patches: finalOutcome.patches });
+              compose = { kind: "offered" };
+            } else {
+              // The gate said rung one; the composer answered with patches
+              // anyway. Never applied — the canvas only ever changes on
+              // `take`/`offer` — but surfaced honestly rather than silently
+              // dropped.
+              compose = { kind: "ignoredMismatch" };
+            }
+            break;
+          }
+          case "prose": {
+            compose = { kind: "prose", text: finalOutcome.text, sources: finalOutcome.sources };
+            break;
+          }
+          case "synthesis_needed": {
+            compose = { kind: "synthesisNeeded", need: finalOutcome.need };
+            break;
+          }
+          default: {
+            const exhaustive: never = finalOutcome;
+            throw new Error(`unhandled ComposeOutcome.kind: ${JSON.stringify(exhaustive)}`);
           }
         }
-        if (!finalPatches) return;
 
-        if (g.result.primary === "take") {
-          drainOrQueue(finalPatches);
-          setTranscript((t) => t.map((turn) => (turn.id === turnId ? { ...turn, outcome: g } : turn)));
-        } else {
-          // "medium → offer it, do not impose" — held for an explicit Apply.
-          setOffered({ label, patches: finalPatches });
-          setTranscript((t) => t.map((turn) => (turn.id === turnId ? { ...turn, outcome: g } : turn)));
-        }
+        setTranscript((t) => t.map((turn) => (turn.id === turnId ? { ...turn, outcome: g, compose } : turn)));
       } catch (err) {
         setTranscript((t) =>
           t.map((turn) =>
@@ -212,7 +259,7 @@ export function Shell({ initialState, initialAttentionItems }: { initialState: S
           {transcript.map((turn) => (
             <div key={turn.id} className="flex flex-col gap-1 border-b border-border-subtle pb-3 last:border-none">
               <p className="text-sm font-medium">{turn.label}</p>
-              <TurnOutcome outcome={turn.outcome} />
+              <TurnOutcome outcome={turn.outcome} compose={turn.compose} />
             </div>
           ))}
         </div>
@@ -265,7 +312,55 @@ export function Shell({ initialState, initialAttentionItems }: { initialState: S
   );
 }
 
-function TurnOutcome({ outcome }: { outcome: TranscriptTurn["outcome"] }) {
+/** Rung one renders HERE — in the rail, next to the turn that produced it —
+ *  never on the canvas. That's the whole meaning of "rung one": the answer
+ *  is prose, not an interface change. `sources` may be empty (an honest "I
+ *  don't know" has nothing to cite); when present, each one is a citation
+ *  the composer copied from a real record, never invented (see
+ *  `src/composer/proseSchema.ts`'s closed-allowlist filtering). */
+function ProseAnswer({ text, sources }: { text: string; sources: SourceRef[] }) {
+  return (
+    <div className="mt-1 flex flex-col gap-1 rounded-card border border-border-subtle bg-background/40 p-2 text-xs">
+      <p className="text-content-primary">{text}</p>
+      {sources.length > 0 && (
+        <ul className="flex flex-wrap gap-1">
+          {sources.map((s, i) => (
+            <li key={i}>
+              {s.href ? (
+                <a href={s.href} target="_blank" rel="noreferrer" className="text-content-tertiary underline underline-offset-2">
+                  {s.label}
+                </a>
+              ) : (
+                <span className="text-content-tertiary">{s.label}</span>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function ComposeOutcomeDisplay({ compose }: { compose: ComposeDisplay }) {
+  switch (compose.kind) {
+    case "applied":
+      return <p className="text-xs text-content-tertiary">Applied to the canvas.</p>;
+    case "offered":
+      return <p className="text-xs text-content-tertiary">Offered above — not applied automatically.</p>;
+    case "ignoredMismatch":
+      return <p className="text-xs text-content-tertiary">Handled without changing the canvas.</p>;
+    case "prose":
+      return <ProseAnswer text={compose.text} sources={compose.sources} />;
+    case "synthesisNeeded":
+      return <p className="text-xs text-content-tertiary">Nothing in the catalog fits this yet: {compose.need}</p>;
+    default: {
+      const exhaustive: never = compose;
+      throw new Error(`unhandled ComposeDisplay.kind: ${JSON.stringify(exhaustive)}`);
+    }
+  }
+}
+
+function TurnOutcome({ outcome, compose }: { outcome: TranscriptTurn["outcome"]; compose?: ComposeDisplay }) {
   if (outcome === "resolving") return <p className="text-xs text-content-tertiary">Thinking…</p>;
   if (outcome === "composing") return <p className="text-xs text-content-tertiary">Composing…</p>;
   if ("kind" in outcome && outcome.kind === "failure") return <DegradedState failure={outcome.failure} />;
@@ -277,14 +372,10 @@ function TurnOutcome({ outcome }: { outcome: TranscriptTurn["outcome"] }) {
     );
   }
   if ("kind" in outcome && outcome.kind === "result") {
-    const { primary, runnerUp } = outcome.result;
+    const { runnerUp } = outcome.result;
     return (
       <div className="flex flex-col gap-0.5">
-        <p className="text-xs text-content-tertiary">
-          {primary === "take" && "Applied to the canvas."}
-          {primary === "offer" && "Offered above — not applied automatically."}
-          {primary === "text" && "Handled without changing the canvas."}
-        </p>
+        {compose ? <ComposeOutcomeDisplay compose={compose} /> : <p className="text-xs text-content-tertiary">Composing…</p>}
         {runnerUp && <p className="text-xs text-content-tertiary">Might also have meant: {runnerUp.mode.toLowerCase()}</p>}
       </div>
     );

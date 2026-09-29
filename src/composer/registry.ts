@@ -1,5 +1,5 @@
 import type { ConnectionId } from "@/contracts/credentials";
-import type { ComponentSpec } from "@/contracts/component";
+import type { ComponentMeta } from "@/ui/componentMeta";
 import type { Mode } from "@/contracts/surface";
 import type { ComposerProvider } from "@/contracts/provider";
 import type { SystemOneCaller } from "@/resolver";
@@ -8,7 +8,7 @@ import { ComposerProviderError } from "./errors";
 
 export interface ComposerRegistryDeps {
   apiKey: string;
-  catalogFor: (mode: Mode) => readonly ComponentSpec[];
+  catalogFor: (mode: Mode) => readonly ComponentMeta[];
   tierOne?: { caller: SystemOneCaller; model: string };
 }
 

@@ -30,15 +30,19 @@ import { modeSchema } from "@/contracts/surface";
  * tool schema, so it gets the same `.nullable()` treatment as everything
  * else here. `toWireSourceRef`/`fromWireSourceRef` are the two-line bridge.
  */
-const sourceRefWireSchema = z.object({
+export const sourceRefWireSchema = z.object({
   packId: z.string(),
   recordId: z.string(),
   label: z.string(),
   href: z.string().nullable(),
 });
-type SourceRefWire = z.infer<typeof sourceRefWireSchema>;
+export type SourceRefWire = z.infer<typeof sourceRefWireSchema>;
 
-function fromWireSourceRef(wire: SourceRefWire): SourceRef {
+/** Exported alongside `sourceRefWireSchema` — `src/composer/proseSchema.ts`
+ *  needs the exact same wire-safe `SourceRef` shape for its own tool, and
+ *  re-declaring it a second time is exactly the drift risk this file's own
+ *  doc comment warns against. */
+export function fromWireSourceRef(wire: SourceRefWire): SourceRef {
   return { packId: wire.packId, recordId: wire.recordId, label: wire.label, ...(wire.href !== null ? { href: wire.href } : {}) };
 }
 

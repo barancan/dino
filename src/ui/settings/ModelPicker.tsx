@@ -1,31 +1,13 @@
 "use client";
 
 import { useId } from "react";
-import { z } from "zod";
 import type { ComponentSpec, RenderContext } from "@/contracts/component";
 import { noopRenderContext } from "../lib/renderContext";
+import { modelPickerMeta, modelPickerProps, type ModelOption, type ModelPickerCost, type ModelPickerProps } from "./ModelPicker.meta";
 
-const costSchema = z.enum(["low", "medium", "high"]);
-const COST_LABEL: Record<z.infer<typeof costSchema>, string> = { low: "$", medium: "$$", high: "$$$" };
+export { modelPickerProps, modelPickerMeta, type ModelOption, type ModelPickerCost, type ModelPickerProps } from "./ModelPicker.meta";
 
-const modelOptionSchema = z.object({
-  /** The exact allowlisted id string (provider.ts) — never typed by hand. */
-  id: z.string(),
-  label: z.string(),
-  contextWindow: z.number().int().positive().optional(),
-  relativeCost: costSchema.optional(),
-  isDefault: z.boolean().optional(),
-});
-export type ModelOption = z.infer<typeof modelOptionSchema>;
-
-export const modelPickerProps = z.object({
-  id: z.string(),
-  label: z.string(),
-  options: z.array(modelOptionSchema).min(1),
-  selectedId: z.string(),
-  helpText: z.string().optional(),
-});
-export type ModelPickerProps = z.infer<typeof modelPickerProps>;
+const COST_LABEL: Record<ModelPickerCost, string> = { low: "$", medium: "$$", high: "$$$" };
 
 export interface ModelPickerComponentProps extends ModelPickerProps {
   ctx?: RenderContext;
@@ -67,7 +49,7 @@ export function ModelPicker({
         onBlur={() => ctx.reportInteraction("idle")}
         className="rounded-card-sm border border-border p-1.5 text-sm"
       >
-        {options.map((opt) => (
+        {options.map((opt: ModelOption) => (
           <option key={opt.id} value={opt.id}>
             {opt.label}
             {opt.contextWindow ? ` — ${Math.round(opt.contextWindow / 1000)}K context` : ""}
@@ -87,26 +69,6 @@ export function ModelPicker({
 }
 
 export const modelPickerSpec: ComponentSpec = {
-  type: "ModelPicker",
-  tier: 1,
-  description:
-    "A select over a provider's server-curated model allowlist — the user never types " +
-    "a model id, so a wrong id can never reach a request. Each option shows context " +
-    "window and relative cost so the choice is informed. Settings-page only, one per " +
-    "provider (or per feature that needs its own model, like the Typesafe resolver's " +
-    "pinned version).",
-  modes: ["LOCATE", "MONITOR", "INVESTIGATE", "COMPARE", "SYNTHESIZE", "DRAFT"],
-  propsSchema: modelPickerProps,
-  manipulations: [
-    {
-      action: "select",
-      payloadSchema: z.object({ componentId: z.string(), selectedId: z.string() }),
-      describe: (payload) => `Use model ${(payload as { selectedId: string }).selectedId}`,
-      fastPath: (payload) => {
-        const { componentId, selectedId } = payload as { componentId: string; selectedId: string };
-        return [{ op: "updateProps", id: componentId, props: { selectedId } }];
-      },
-    },
-  ],
+  ...modelPickerMeta,
   render: (props, ctx) => <ModelPicker {...modelPickerProps.parse(props)} ctx={ctx} />,
 };

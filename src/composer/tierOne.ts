@@ -1,6 +1,6 @@
 import { choice } from "@typesafe-ai/sdk";
 import type { SystemOneCaller } from "@/resolver";
-import type { ComponentSpec } from "@/contracts/component";
+import type { ComponentMeta } from "@/ui/componentMeta";
 
 export interface TierOneSelection {
   type: string;
@@ -33,7 +33,7 @@ const RUNNER_UP_THRESHOLD = 0.25;
  */
 export async function selectTierOne(
   need: string,
-  candidates: readonly ComponentSpec[],
+  candidates: readonly ComponentMeta[],
   caller: SystemOneCaller,
   model: string,
 ): Promise<TierOneSelection | null> {

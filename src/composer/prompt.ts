@@ -1,7 +1,8 @@
 import { z } from "zod";
 import type { ComposeInput } from "@/contracts/provider";
-import type { ComponentSpec } from "@/contracts/component";
+import type { ComponentMeta } from "@/ui/componentMeta";
 import { COMPOSE_TOOL_NAME } from "./patchSchema";
+import { PROSE_TOOL_NAME } from "./proseSchema";
 import type { TierOneSelection } from "./tierOne";
 
 const MAX_RECORDS_IN_PROMPT = 20;
@@ -23,7 +24,7 @@ function summarizeRecord(r: ComposeInput["records"][number]) {
   };
 }
 
-function catalogEntry(spec: ComponentSpec) {
+function catalogEntry(spec: ComponentMeta) {
   return {
     type: spec.type,
     description: spec.description,
@@ -43,7 +44,7 @@ function catalogEntry(spec: ComponentSpec) {
  * the tool), and the MONITOR-mode catalog. Kept out of `ComposeInput` state
  * dumps — see `buildUserContent` for what varies per request.
  */
-export function buildSystemPrompt(catalog: readonly ComponentSpec[]): string {
+export function buildSystemPrompt(catalog: readonly ComponentMeta[]): string {
   const entries = catalog.map(catalogEntry);
   return [
     "You are dino's surface composer for the MONITOR mode (Docs/00-concept.md, Docs/01-architecture.md).",
@@ -60,6 +61,24 @@ export function buildSystemPrompt(catalog: readonly ComponentSpec[]): string {
     "",
     "MONITOR catalog:",
     JSON.stringify(entries, null, 2),
+  ].join("\n");
+}
+
+/**
+ * Rung one's system prompt — used instead of `buildSystemPrompt` whenever
+ * `ComposeInput.intent.rung.choice === "text"`. No catalog, because no
+ * component gets placed; the only job is a grounded, honest sentence.
+ */
+export function buildProseSystemPrompt(): string {
+  return [
+    "You are dino's surface composer, answering at rung one (Docs/01-architecture.md, \"the confidence gate\").",
+    "Rung one means: a direct prose answer fully satisfies this turn. No interface change — the canvas is not yours to touch here.",
+    "",
+    "Hard rules, in order:",
+    "1. Answer in 1-3 sentences of plain text, grounded only in the records you were given.",
+    "2. Every claim that comes from a record must be cited: add its SourceRef (packId, recordId, label, href) to `sources`, copied EXACTLY from the record — never invent a packId or recordId that isn't in the records list. An unknown citation is dropped before it ever reaches the user, so inventing one wastes your own turn.",
+    "3. If the records don't answer the question, say so plainly rather than guessing. An honest \"I don't know\" has nothing to cite — leave `sources` empty rather than attach one that doesn't really support the sentence.",
+    `4. You MUST call the "${PROSE_TOOL_NAME}" tool exactly once. Do not respond in plain text outside the tool call — a text-only reply cannot be rendered and will be treated as a failure.`,
   ].join("\n");
 }
 

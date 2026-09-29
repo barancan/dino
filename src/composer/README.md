@@ -32,12 +32,16 @@ touches anything real.
   definition, `thinking` resolved per model (`thinking.ts`), streaming, no
   assistant prefill.
 - `createCatalogValidator(catalog)` (`validator.ts`) — adapts a
-  `ComponentCatalog` into the `PatchValidator` the surface engine and
-  `ComposeInput.validator` both expect.
-- `monitorCatalogMeta` (`monitorCatalogMeta.ts`) — **use this, not `@/ui`'s
-  real `catalog`, from anything that runs inside a Next.js Route Handler.**
-  See that file's doc comment for the verified Turbopack constraint that
-  forced this; it is not a style choice.
+  `PropsSchemaLookup` (a minimal `get(type).propsSchema` shape, satisfied
+  structurally by both `@/ui`'s real, client-side `catalog` and
+  `@/ui/catalogMeta`'s server-safe `catalogMeta`) into the `PatchValidator`
+  the surface engine and `ComposeInput.validator` both expect.
+- **Use `@/ui/catalogMeta`, not `@/ui`'s real `catalog`, from anything that
+  runs inside a Next.js Route Handler.** See that module's doc comment for
+  the verified Turbopack constraint that forced this split — it is not a
+  style choice. (This used to be a hand-mirrored `monitorCatalogMeta.ts`
+  living in this package; deleted once the metadata/render split in `@/ui`
+  made a mirror unnecessary — see `Docs/composer-shell.md`.)
 
 ## The tool schema (`patchSchema.ts`)
 
@@ -68,6 +72,20 @@ accumulated buffer and is fully schema- and catalog-validated
 committed to history. See `app/api/compose/route.ts`'s `ComposeFrame.final`
 field, which is how this distinction crosses the wire.
 
+## Rung one (`proseSchema.ts`)
+
+When `input.intent.rung.choice === "text"`, the composer offers ONLY a
+second tool, `emit_prose_answer` (`{ text: string; sources: SourceRef[] }`)
+— never `emit_surface_patches`. That's structural, not a prompt suggestion:
+the patch tool is never in the request, so a rung-one turn cannot come back
+with patches. `toProseOutcome` filters `sources` against the closed
+allowlist of records the composer was actually given (invariant 4) — a
+citation naming a `packId`/`recordId` that isn't a real record is dropped,
+not rendered, per-citation rather than failing the whole answer. This is
+what `ComposeOutcome`'s `"prose"` variant renders in the shell's transcript
+rail (never the canvas) — see `Docs/composer-shell.md` for how this gap was
+found and closed.
+
 ## What I didn't build
 
 - **No OpenAI implementation.** `ai`/`@ai-sdk/openai` are not installed
@@ -81,11 +99,14 @@ field, which is how this distinction crosses the wire.
   `src/contracts/provider.ts`).
 - **No Tier 3.** Out of scope per the contract (`ComposeOutcome`'s
   `"synthesis_needed"` variant) — Agent L consumes it later.
-- **No free-text rung-one answers.** When the confidence gate resolves to
-  `"text"` (rung one), the shell does not call this package at all — there
-  is no path in `ComposeOutcome` for "here is a sentence, no patches." A
-  real rung-one answering path is real future work; see
-  `Docs/composer-shell.md`, "What I could not do".
+- **No word-by-word streaming for prose.** Unlike patches (which stream a
+  progressive skeleton via `PatchStreamScanner`), the prose tool's
+  `input_json_delta` chunks are just buffered and parsed once at the end —
+  there's nothing meaningful to render from a partial JSON string
+  mid-stream. A real word-by-word rendering (the design doc's own "motion"
+  note) would need the model to stream `text` as a bare string outside a
+  tool call, which conflicts with `strict: true` tool-only structured
+  output; a deliberate, documented scope cut.
 
 ## Tests
 
@@ -95,5 +116,5 @@ package in this repo. `anthropicComposer.test.ts`'s
 `describe.each(ANTHROPIC_MODELS)` block is the "a test per allowlisted
 model" requirement: it asserts the actual request body sent for every
 model in the allowlist never forces `tool_choice` and resolves `thinking`
-correctly. `monitorCatalogMeta.test.ts` is the drift guard for the
-server-safe catalog mirror described above.
+correctly. `src/ui/catalogMeta.test.ts` is what replaced the old
+`monitorCatalogMeta.test.ts` drift guard — see `Docs/composer-shell.md`.

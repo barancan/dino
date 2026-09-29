@@ -6,6 +6,23 @@ surface. This is the "discover the boundary by building it, then write it
 down" deliverable the ADR requires. Owned paths: `src/composer/`,
 `src/shell/`, `app/page.tsx`, `app/layout.tsx`, `app/api/compose/`.
 
+**Updated after review**, once the merge to `main` widened this package's
+scope to include `src/ui/` for one task: two follow-ups landed —
+
+1. **Rung one now composes.** `ComposeOutcome` gained a `"prose"` variant
+   (`{ text, sources }`); the composer offers a second tool
+   (`proseSchema.ts`'s `emit_prose_answer`) whenever `rung.choice ===
+   "text"`, and the shell renders the answer in the transcript rail, never
+   the canvas (`Shell.tsx`'s `ProseAnswer`). "What surprised us" and "What I
+   could not do" below are corrected accordingly — the composer/shell
+   split described in this document was written *before* this closed the
+   sharpest gap it named.
+2. **The catalog mirror is deleted.** `src/composer/monitorCatalogMeta.ts`
+   is gone. `src/ui/**` was brought into this package's scope specifically
+   to fix the Turbopack constraint at its actual source rather than around
+   it — see "A contract that fought us" below, rewritten to describe what
+   actually shipped instead of the workaround.
+
 ---
 
 ## The boundary that emerged
@@ -176,16 +193,15 @@ splitting each primitive's schema/description from its `"use client"`
 render function into a separate, server-safe module — is a change to C's
 package, not F's or G's. Flagged here rather than made unilaterally.
 
-The workaround that shipped: `src/composer/monitorCatalogMeta.ts`, a
-hand-mirrored `ComponentCatalog` for the six MONITOR-eligible specs (`type`,
-`description`, `modes`, `propsSchema` — `render` stubbed, since it's never
-called server-side), cross-checked field-for-field against the real catalog
-in `monitorCatalogMeta.test.ts` (safe under Vitest/Node, which has no
-Turbopack RSC boundary). It's exactly the "two hand-written mirrors that can
-drift" shape Wave 0's own convention warns against; the difference is the
-drift is a test failure, not a silent divergence. `Shell.tsx` and
-`SurfaceRenderer.tsx` (both client components) import the real `catalog`
-from `@/ui` directly — the constraint only affects Route Handlers.
+The workaround that shipped initially: `src/composer/monitorCatalogMeta.ts`,
+a hand-mirrored `ComponentCatalog` for the six MONITOR-eligible specs
+(`type`, `description`, `modes`, `propsSchema` — `render` stubbed, since
+it's never called server-side), cross-checked field-for-field against the
+real catalog in `monitorCatalogMeta.test.ts` (safe under Vitest/Node, which
+has no Turbopack RSC boundary). It was exactly the "two hand-written
+mirrors that can drift" shape Wave 0's own convention warns against; the
+difference was that drift would have been a test failure, not a silent
+divergence.
 
 **A second, smaller gap found the same way:** `catalog.forMode("MONITOR")`
 on the *real* catalog includes `SecretField`, `ConnectionRow`,
@@ -193,9 +209,15 @@ on the *real* catalog includes `SecretField`, `ConnectionRow`,
 those four declare `modes: [ALL SIX]` (correct in the sense that a settings
 field has no natural "mode," wrong in the sense that it would let a
 MONITOR composer's Tier 1 retrieval genuinely select `SecretField` for the
-user's canvas). `monitorCatalogMeta.ts` deliberately excludes all four,
-by name, with a test asserting the exclusion is exactly this reason (each
-excluded type really does declare six modes) — not a silent guess.
+user's canvas).
+
+**Update — the mirror is gone; see "The metadata/render split" below.**
+Once ownership of `src/ui/**` was handed to this slice, the actual
+structural fix (splitting schema/description from render) replaced the
+mirror entirely. The settings-primitive exclusion above is still real and
+still handled — now as a small, explicit filter in
+`app/api/compose/route.ts` (`NOT_COMPOSABLE`), not a mirror that omits
+those four entries.
 
 ## Two other, smaller integration bugs fixed while building this
 
@@ -216,10 +238,6 @@ still-correct `not_configured` shape with nothing configured).
 
 ## What I could not do
 
-- **No `/settings` page.** Agent I builds it in parallel with this slice
-  (ADR 0008's stage 2a runs alongside, not before, the vertical slice), so
-  it does not exist in this worktree. Every "point at Settings" link is
-  correct and resolves to a 404 today — expected, not a bug here.
 - **No OpenAI composer implementation.** `ai`/`@ai-sdk/openai` are not
   installed (task scope: install nothing). `createComposerProvider("openai",
   ...)` returns a `ComposerProvider` whose `compose()` throws a typed
@@ -227,12 +245,6 @@ still-correct `not_configured` shape with nothing configured).
   `anthropicComposer.ts` as the shape to mirror. The Anthropic path is real
   (`fetch`-based, no SDK) and fully implements every allowlist constraint in
   the spec.
-- **No free-text rung-one answer.** When the confidence gate says `"text"`,
-  the shell doesn't call the composer at all — there's no `ComposeOutcome`
-  variant for "here's a sentence, no patches," and building one was out of
-  scope for a MONITOR-only slice. The turn is logged in the transcript rail
-  as "handled without changing the canvas," which is honest but not
-  satisfying; a real prose-answer path is real future work.
 - **Pin and export are visible, not wired** — same treatment this slice
   gives the Wave 3 action port (rendered, honestly disabled, never a
   silently dead button), for the same kind of reason: full pin persistence
@@ -244,25 +256,155 @@ still-correct `not_configured` shape with nothing configured).
   URL). `Shell.tsx` polls every 20s; `attentionCache.ts`'s 10s TTL bounds
   how often a fresh page load recomputes the cold start. Neither is real
   invalidation-on-change.
+- **No word-by-word streaming for prose answers** — see the composer's
+  README, "What I didn't build", for why that's a real scope cut (`strict:
+  true` tool-only output has nowhere for a bare streamed string to live).
+
+Both `/settings` (Agent I, merged from main after this report was first
+written) and free-text rung-one answers (this session's follow-up, below)
+are resolved and no longer belong on this list.
+
+---
+
+## Follow-up: rung one, and deleting the catalog mirror
+
+Two things came back after the slice was reviewed and merged: the sharpest
+gap the review itself named (rung one resolved correctly and then did
+nothing), and a restriction that was lifted (ownership of `src/ui/**`, so
+the catalog mirror's root cause could actually be fixed instead of worked
+around).
+
+### Rung one is real now
+
+`ComposeOutcome` gained a third variant, `{ kind: "prose"; text: string;
+sources: SourceRef[] }` (`src/contracts/provider.ts`). The composer
+(`anthropicComposer.ts`) now branches on `input.intent.rung.choice ===
+"text"` and, in that case, offers **only** `proseSchema.ts`'s
+`emit_prose_answer` tool — never `emit_surface_patches`. That's a
+structural guarantee, not a prompt suggestion: the patch tool is never in
+the request body for a rung-one turn, so it cannot come back with patches
+by construction. Citations resolve against the closed allowlist of records
+actually given (invariant 4) — `toProseOutcome` drops any `SourceRef` whose
+`packId`+`recordId` doesn't match a real record, per-citation, never
+failing the whole answer over one fabricated source.
+
+`Shell.tsx`'s `runCompose` now calls the composer for every resolved turn,
+including rung one, and its handling of the final outcome is a `switch` on
+`outcome.kind` with a `never`-typed `default` branch — the exact fix the
+review asked for. That default throws if `ComposeOutcome` ever grows a
+fourth variant nobody's updated this switch for; before, that same event
+(the `"prose"` variant landing with no shell-side handling) produced no
+type error at all, which is precisely how it went unhandled the first
+time. Verified concretely with a mounted `<Shell>` test
+(`Shell.prose.test.tsx`) that resolves a real rung-one turn against mocked
+`/api/resolve`/`/api/compose` responses and asserts the answer renders in
+the transcript rail while the canvas (the cold-start heading) stays
+untouched.
+
+**What's still not there:** a text-rung turn that returns `patches` anyway
+(a mismatch between what the gate expected and what the composer decided)
+is surfaced as `"ignoredMismatch"` in the rail rather than silently
+dropped, but it's still not applied — there's no attempt to reconcile "the
+gate said rung one, the model thought otherwise." That asymmetry is
+visible now, at least, rather than invisible.
+
+### The catalog mirror is deleted, not shrunk
+
+**What the split cost:** every one of the fifteen `ComponentSpec`s in
+`src/ui/**` (eleven primitives, four settings fields) had to be touched —
+each split into an `X.meta.ts` (no `"use client"`: the props schema(s), the
+description, `modes`, and `manipulations`, ending in `export const xMeta:
+ComponentMeta`) and a rewritten `X.tsx` (still `"use client"`: the React
+component, unchanged, plus `export const xSpec: ComponentSpec = { ...xMeta,
+render }`). `src/ui/componentMeta.ts` defines the one new type
+(`ComponentMeta = Omit<ComponentSpec, "render">`); `src/ui/catalogMeta.ts`
+aggregates the fifteen `.meta.ts` exports into a server-safe catalog,
+structurally parallel to (but a separate class from) `catalog.ts`'s real
+one. In wall-clock terms this was the single largest piece of work in this
+follow-up — fifteen files is fifteen files — but it was almost perfectly
+parallelizable (each primitive is independent of every other), so it ran
+as four concurrent forks against one hand-verified reference split
+(`Prose.tsx`/`Prose.meta.ts`) and landed clean on the first pass: `npx tsc
+--noEmit` and every touched primitive's own test file were green after each
+fork's work, with zero behavior changes anywhere (`src/ui/catalog.test.ts`
+— no duplicate types, same list length, `get()` still resolves by
+reference — passed unmodified throughout). The genuine ongoing cost is not
+the migration itself but the standing discipline it adds: a sixteenth
+primitive, or a new mode, now has to remember to write the split rather
+than one file. `src/ui/catalogMeta.test.ts` no longer checks for *drift*
+(there's only one source, so drift is structurally impossible — both
+`catalog.ts` and `catalogMeta.ts` import the literal same `xMeta` object
+per primitive, verified by `toBe` reference equality in that test, not deep
+equality) — what it actually guards is that the split itself stays
+complete: fifteen entries, no duplicates, same per-mode counts as the real
+catalog.
+
+**Whether the Turbopack failure disappears or just moves: it disappears,
+verifiably, not just relocates.** The failure was never really "the
+catalog" — it was "a Route Handler importing a module whose import graph
+reaches a `"use client"` file." `src/ui/catalogMeta.ts`'s entire import
+graph (`componentMeta.ts` plus fifteen `X.meta.ts` files) now contains zero
+`"use client"` directives, transitively, by construction — there is no
+file left in that graph capable of triggering the bug. This was verified,
+not assumed: `app/api/compose/route.ts` imports `catalogMeta` at the
+**top** of the file now (a plain static import, no `await import()`
+workaround needed), and both `npm run build` and a booted `next dev` /
+`next start` round-trip a real `POST /api/compose` request (rung `"text"`,
+nothing configured) to a clean typed `{ok:false, reason:"not_configured"}`
+response — no 500, no "Duplicate ComponentSpec.type" error, in either mode.
+The dynamic-`import()` workaround in the route is gone along with the
+mirror. If a sixteenth primitive is added to `src/ui/**` without a
+`.meta.ts` twin and something server-side reaches for its schema via
+`catalog.ts` instead of `catalogMeta.ts`, the failure would reappear for
+*that one type* — but that is now a matter of following the established
+pattern, not a standing constraint anyone has to route around.
+
+One deliberate, narrower policy decision survived the split: `SecretField`,
+`ConnectionRow`, `FolderPicker` and `ModelPicker` still declare `modes:
+[ALL SIX]` in their real specs (unchanged — fixing that field itself was
+judged out of scope for this follow-up, a `src/ui` semantic question
+distinct from the client/server split). `app/api/compose/route.ts` excludes
+those four by name (`NOT_COMPOSABLE`) from both the prompt's catalog and
+the validator's `get()`, so a hallucinated `addComponent` naming
+`"SecretField"` fails exactly as it would if the type didn't exist. That
+exclusion is a composer POLICY layered on top of a catalog that stays
+faithful to what `src/ui` actually declares — not a second place the
+catalog's real contents are edited.
 
 ## What actually got verified, not just written
 
-`npm run typecheck`, `npm run build`, and `npx vitest run` all pass (495
-tests). The app was booted for real, twice — once under `next dev`, once
-under `next start` against the production build — and both:
+`npm run typecheck`, `npm run build`, and `npx vitest run` all pass (599
+tests, 2 pre-existing skips unrelated to this package). The app was booted
+for real, twice — once under `next dev`, once under `next start` against
+the production build — and both:
 
 - render the ambient onboarding surface (never blank) with nothing
-  configured, pointing at `/settings`;
+  configured, pointing at `/settings` (which now exists and serves — Agent
+  I merged from main);
 - render a distinct, legible degraded surface when Linear is configured
   with a bad key but Anthropic/Typesafe are not (`linear_unreachable`, not
   the same screen as `no_connections`);
 - return a typed `{ok:false, reason:"not_configured"}` frame from
-  `/api/compose` and a typed `IntentFailure{reason:"not_configured"}` from
-  `/api/resolve` — both 200s, both legible, neither a stack trace.
+  `/api/compose` — for BOTH a card-rung and a text-rung request, post the
+  metadata split — and a typed `IntentFailure{reason:"not_configured"}` from
+  `/api/resolve` — both 200s, both legible, neither a stack trace;
+- serve `/spec` with all fifteen primitives present and both themes
+  (`data-theme="light"`/`"dark"`) rendered, confirming the metadata split
+  changed nothing observable about the catalog it reads;
+- serve `/api/connections` with no secret in any of the five connections'
+  payloads.
 
-A component-level integration test
-(`src/shell/SurfaceRenderer.integration.test.tsx`) renders the real cold
+`npm run build`'s route table shows `/settings` and `/spec` both `○`
+(static) — the regression test Agent I's own note in
+`Docs/01-architecture.md` names for the client/server boundary staying
+intact through this follow-up.
+
+Two component-level integration tests exercise the real code end to end,
+not fixtures standing in for it:
+`src/shell/SurfaceRenderer.integration.test.tsx` renders the real cold
 start through the real Tier 1 catalog and the real surface engine's
 `commit`, then fires an actual DOM click through the real
-`dispatchManipulation` path and asserts the resulting `updateData` write —
-the closest a test file gets to "click it and watch it patch."
+`dispatchManipulation` path and asserts the resulting `updateData` write.
+`src/shell/Shell.prose.test.tsx` mounts the full `<Shell>`, resolves a
+mocked rung-one turn, and asserts the composed prose answer renders in the
+rail while the canvas stays exactly at its cold-start state.

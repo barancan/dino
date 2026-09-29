@@ -1,11 +1,12 @@
 import { ANTHROPIC_MODELS } from "@/contracts/provider";
 import type { ComposeInput, ComposeOutcome, ComposerProvider } from "@/contracts/provider";
-import type { ComponentSpec } from "@/contracts/component";
-import type { Mode, SurfacePatch } from "@/contracts/surface";
+import type { ComponentMeta } from "@/ui/componentMeta";
+import type { Mode, SourceRef, SurfacePatch } from "@/contracts/surface";
 import type { SystemOneCaller } from "@/resolver";
 import { COMPOSE_TOOL_NAME, composeToolJsonSchema } from "./patchSchema";
+import { PROSE_TOOL_NAME, proseToolJsonSchema, toProseOutcome } from "./proseSchema";
 import { PatchStreamScanner } from "./incrementalPatches";
-import { buildSystemPrompt, buildUserContent } from "./prompt";
+import { buildProseSystemPrompt, buildSystemPrompt, buildUserContent } from "./prompt";
 import { resolveThinking } from "./thinking";
 import { selectTierOne } from "./tierOne";
 import { parseSse } from "./sse";
@@ -19,8 +20,12 @@ export interface AnthropicComposerDeps {
   apiKey: string;
   /** Injected rather than importing `@/ui` directly, so this package's own
    *  tests can supply small fixture catalogs without pulling in React or the
-   *  real Tier 1 primitives. Production wiring passes `catalog.forMode`. */
-  catalogFor: (mode: Mode) => readonly ComponentSpec[];
+   *  real Tier 1 primitives. Production wiring passes `catalogMeta.forMode`
+   *  (`@/ui/catalogMeta` — server-safe; see that module's doc comment for
+   *  why `@/ui/catalog`'s real, `"use client"`-tainted catalog cannot be
+   *  used from a Route Handler at all). Never consulted for a rung-one
+   *  ("text") turn — no component gets placed either way. */
+  catalogFor: (mode: Mode) => readonly ComponentMeta[];
   /** Optional — Tier 1 selection is an advisory hint (see `tierOne.ts`), not
    *  a hard dependency. Omit to skip it (e.g. Typesafe unconfigured; the
    *  composer still works, just without the retrieval-before-generation
@@ -100,6 +105,13 @@ interface AnthropicSseTextDelta {
  * `strict: true` at the top level of the tool definition, `thinking`
  * resolved per model (`thinking.ts`), streaming, and no assistant prefill
  * (we only ever send a single user message).
+ *
+ * Two tools exist (`patchSchema.ts`'s `emit_surface_patches`,
+ * `proseSchema.ts`'s `emit_prose_answer`) and exactly one is ever offered
+ * per request, chosen by `input.intent.rung.choice`: `"text"` gets ONLY the
+ * prose tool, everything else gets ONLY the patch tool. That is a
+ * structural guarantee, not a prompt suggestion — a rung-one turn cannot
+ * come back with patches because the patch tool was never in the request.
  */
 export function createAnthropicComposer(deps: AnthropicComposerDeps): ComposerProvider {
   const fetchImpl = deps.fetchImpl ?? fetch;
@@ -117,31 +129,45 @@ export function createAnthropicComposer(deps: AnthropicComposerDeps): ComposerPr
         );
       }
 
+      const isProseRung = input.intent.rung.choice === "text";
       const mode = input.intent.mode.choice;
-      const catalog = deps.catalogFor(mode);
-      if (catalog.length === 0) {
-        yield { kind: "synthesis_needed", need: `no Tier 1 catalog entries registered for mode ${mode}`, bestMatch: null };
-        return;
+
+      let catalog: readonly ComponentMeta[] = [];
+      if (!isProseRung) {
+        catalog = deps.catalogFor(mode);
+        if (catalog.length === 0) {
+          yield { kind: "synthesis_needed", need: `no Tier 1 catalog entries registered for mode ${mode}`, bestMatch: null };
+          return;
+        }
       }
 
-      const tierOne = deps.tierOne
-        ? await selectTierOne(describeNeed(input.intent), catalog, deps.tierOne.caller, deps.tierOne.model)
-        : null;
+      const tierOne =
+        !isProseRung && deps.tierOne
+          ? await selectTierOne(describeNeed(input.intent), catalog, deps.tierOne.caller, deps.tierOne.model)
+          : null;
 
       const thinking = resolveThinking(modelOption);
+      const toolName = isProseRung ? PROSE_TOOL_NAME : COMPOSE_TOOL_NAME;
       const body: Record<string, unknown> = {
         model: input.model,
         max_tokens: deps.maxTokens ?? DEFAULT_MAX_TOKENS,
-        system: buildSystemPrompt(catalog),
+        system: isProseRung ? buildProseSystemPrompt() : buildSystemPrompt(catalog),
         messages: [{ role: "user", content: buildUserContent(input, tierOne) }],
         tools: [
-          {
-            name: COMPOSE_TOOL_NAME,
-            description: "Emit the SurfacePatch[] batch that applies this turn's changes to the MONITOR surface.",
-            input_schema: composeToolJsonSchema,
-            // Top-level field on the TOOL, not on tool_choice (requirement 3, bullet 2).
-            strict: true,
-          },
+          isProseRung
+            ? {
+                name: PROSE_TOOL_NAME,
+                description: "Emit this turn's rung-one prose answer — text plus its grounding sources. No canvas change.",
+                input_schema: proseToolJsonSchema,
+                strict: true,
+              }
+            : {
+                name: COMPOSE_TOOL_NAME,
+                description: "Emit the SurfacePatch[] batch that applies this turn's changes to the MONITOR surface.",
+                input_schema: composeToolJsonSchema,
+                // Top-level field on the TOOL, not on tool_choice (requirement 3, bullet 2).
+                strict: true,
+              },
         ],
         // Never forced — {type:"any"}/{type:"tool"} 400s on claude-fable-5-1.
         // The instruction to call it lives in the system prompt instead.
@@ -177,7 +203,14 @@ export function createAnthropicComposer(deps: AnthropicComposerDeps): ComposerPr
         throw new ComposerProviderError(`Anthropic API returned ${response.status} ${response.statusText}. ${text}`.trim(), "http_error");
       }
 
-      const scanner = new PatchStreamScanner();
+      // Patches get the incremental skeleton scanner (best-effort progressive
+      // yields — see PatchStreamScanner's doc comment); prose is just
+      // accumulated as raw text and parsed once, since there is nothing
+      // meaningful to render mid-stream from a partial JSON string (no
+      // word-by-word streaming here — a real scope cut, see
+      // Docs/composer-shell.md).
+      const scanner = isProseRung ? null : new PatchStreamScanner();
+      let proseBuffer = "";
       let toolBlockIndex: number | null = null;
       let sawToolUse = false;
 
@@ -191,7 +224,7 @@ export function createAnthropicComposer(deps: AnthropicComposerDeps): ComposerPr
         }
 
         if (payload.type === "content_block_start" && payload.content_block?.type === "tool_use") {
-          if (payload.content_block.name === COMPOSE_TOOL_NAME) {
+          if (payload.content_block.name === toolName) {
             toolBlockIndex = payload.index ?? null;
             sawToolUse = true;
           }
@@ -204,27 +237,45 @@ export function createAnthropicComposer(deps: AnthropicComposerDeps): ComposerPr
           typeof payload.delta.partial_json === "string" &&
           payload.index === toolBlockIndex
         ) {
-          // Best-effort skeleton — see this module's doc comment. Not
-          // individually validated; the caller should treat these as a
-          // progressive preview and apply only the final outcome below as
-          // committed history.
-          const partial = scanner.push(payload.delta.partial_json);
-          if (partial.length > 0) {
-            yield { kind: "patches", patches: partial };
+          if (scanner) {
+            // Best-effort skeleton — see this module's doc comment. Not
+            // individually validated; the caller should treat these as a
+            // progressive preview and apply only the final outcome below as
+            // committed history.
+            const partial = scanner.push(payload.delta.partial_json);
+            if (partial.length > 0) {
+              yield { kind: "patches", patches: partial };
+            }
+          } else {
+            proseBuffer += payload.delta.partial_json;
           }
         }
       }
 
       if (!sawToolUse) {
         throw new ComposerProviderError(
-          `the model responded without calling "${COMPOSE_TOOL_NAME}" — tool_choice is "auto" per the allowlist constraint, so this can happen; there is no fallback (ADR 0002/0005's discipline applies here too).`,
+          `the model responded without calling "${toolName}" — tool_choice is "auto" per the allowlist constraint, so this can happen; there is no fallback (ADR 0002/0005's discipline applies here too).`,
           "no_tool_call",
         );
       }
 
+      if (isProseRung) {
+        let outcome: { text: string; sources: SourceRef[] };
+        try {
+          outcome = toProseOutcome(JSON.parse(proseBuffer), input.records);
+        } catch (err) {
+          throw new ComposerProviderError(
+            `the model's tool call did not match the prose schema: ${err instanceof Error ? err.message : String(err)}`,
+            "invalid_response",
+          );
+        }
+        yield { kind: "prose", text: outcome.text, sources: outcome.sources };
+        return;
+      }
+
       let finalPatches: SurfacePatch[];
       try {
-        finalPatches = scanner.finalize();
+        finalPatches = scanner!.finalize();
       } catch (err) {
         throw new ComposerProviderError(
           `the model's tool call did not match the patch schema: ${err instanceof Error ? err.message : String(err)}`,

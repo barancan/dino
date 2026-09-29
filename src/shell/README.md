@@ -25,7 +25,11 @@ missing.
   when it returns `null`. "The single most important wiring in the
   package."
 - `confidenceGate.ts` — maps a `ResolveOutcome` to take/offer/text plus an
-  optional strong runner-up.
+  optional strong runner-up. `Gate` (what the resolver's confidence said)
+  is kept deliberately separate from `ComposeDisplay` in `Shell.tsx` (what
+  the composer actually did) — a `"text"` gate now always reaches the
+  composer too, and gets its own `"prose"` outcome rendered in the rail
+  instead of being a silent no-op. See `Docs/composer-shell.md`.
 
 **React, client-side:**
 
@@ -34,7 +38,11 @@ missing.
   owns this walk — see `Docs/composer-shell.md`, "Who walks the tree".
 - `Shell.tsx` — wires all of the above together: interaction freeze, the
   attention poll, `/api/resolve` + `/api/compose` calls, the transcript
-  rail, the escape-hatch text input.
+  rail, the escape-hatch text input. `runCompose`'s handling of the final
+  `ComposeOutcome` is a `switch` on `outcome.kind` with a `never`-typed
+  `default` — adding a fourth variant to that contract is a compile error
+  here, not a silently dropped branch (which is exactly how `"prose"` went
+  unhandled the first time).
 - `Onboarding.tsx` / `DegradedState.tsx` — the two "never blank" surfaces:
   first-run (nothing configured) and a failed turn (including
   `not_configured`, what you'll actually see today).
@@ -52,20 +60,19 @@ none of this may be baked in at build time.
 
 ## What I could not do / left for later
 
-- **`/settings` does not exist in this worktree.** Agent I builds it in
-  parallel with this slice (ADR 0008's stage 2a), not before it. Every
-  "point at Settings" link in `Onboarding.tsx`/`DegradedState.tsx` is
-  correct and will resolve once I lands; verified as a 404 today, which is
-  expected, not a bug in this package.
 - **Pin and export are visible-but-not-wired,** same treatment as the K
   action port, and for the same reason: neither appears in this task's "what
   must be true when you are done" list, and building `.dino/surfaces/`
   persistence would need a new `app/api/surfaces/**` route outside this
   package's owned path (`app/layout.tsx`, `app/page.tsx`,
   `app/api/compose/`). Flagged rather than half-built.
-- **No free-text rung-one answer.** See the composer's own README, "What I
-  didn't build" — the same gap from the other side.
 - **Precompute/cache is real but simple.** `attentionCache.ts` is a 10s TTL
   memo, not invalidation-on-change. `Shell.tsx`'s own live poll
   (`ATTENTION_POLL_MS`) is what actually keeps an OPEN page current; the
   cache only bounds how often a fresh page load recomputes.
+
+`/settings` (Agent I) has since merged from main and is used directly —
+`Onboarding.tsx`/`DegradedState.tsx`'s links to it now resolve. Rung one now
+composes a real prose answer instead of being a silent no-op — see the
+composer's own README and `Docs/composer-shell.md` for how that gap was
+found and closed.

@@ -1,14 +1,26 @@
-import type { ComponentCatalog, PatchValidator } from "@/contracts/component";
+import type { z } from "zod";
+import type { PatchValidator } from "@/contracts/component";
 
 /**
- * Adapts C's `ComponentCatalog` into the `PatchValidator` interface
- * `ComposeInput.validator` and the surface engine's `applyPatch`/`applyBatch`
- * both expect (`src/contracts/component.ts`). This is the one place in the
- * composer that imports `@/ui` — kept separate from `anthropicComposer.ts`
- * (which takes `catalogFor` by injection) so that package's own tests never
- * need to pull in React or the real primitives either.
+ * The minimal structural shape `createCatalogValidator` actually needs —
+ * `get(type).propsSchema`, nothing else. Deliberately narrower than the
+ * full `ComponentCatalog` interface (`src/contracts/component.ts`), which
+ * requires `render` on every entry. That widening is what lets this
+ * function accept EITHER the real, client-side `catalog` from `@/ui`
+ * (`Shell.tsx`'s use) OR `@/ui/catalogMeta.ts`'s server-safe, render-less
+ * `catalogMeta` (`app/api/compose/route.ts`'s use) — both satisfy this
+ * shape structurally, no cast, no stub `render` needed on the server side.
  */
-export function createCatalogValidator(catalog: ComponentCatalog): PatchValidator {
+export interface PropsSchemaLookup {
+  get(type: string): { propsSchema: z.ZodType } | undefined;
+}
+
+/**
+ * Adapts a `PropsSchemaLookup` into the `PatchValidator` interface
+ * `ComposeInput.validator` and the surface engine's `applyPatch`/`applyBatch`
+ * both expect (`src/contracts/component.ts`).
+ */
+export function createCatalogValidator(catalog: PropsSchemaLookup): PatchValidator {
   return {
     validateProps(type, props) {
       const spec = catalog.get(type);

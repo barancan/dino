@@ -5,8 +5,7 @@
  */
 export { createAnthropicComposer, type AnthropicComposerDeps } from "./anthropicComposer";
 export { createComposerProvider, type ComposerRegistryDeps } from "./registry";
-export { createCatalogValidator } from "./validator";
-export { MONITOR_CATALOG_META, monitorCatalogMeta } from "./monitorCatalogMeta";
+export { createCatalogValidator, type PropsSchemaLookup } from "./validator";
 export { selectTierOne, type TierOneSelection } from "./tierOne";
 export { ComposerProviderError } from "./errors";
 export {
@@ -21,4 +20,5 @@ export {
 export { PatchStreamScanner } from "./incrementalPatches";
 export { type ComposeFrame, composeFrameLine } from "./frame";
 export { resolveThinking } from "./thinking";
-export { buildSystemPrompt, buildUserContent } from "./prompt";
+export { buildSystemPrompt, buildProseSystemPrompt, buildUserContent } from "./prompt";
+export { PROSE_TOOL_NAME, proseToolJsonSchema, proseToolInputSchema, toProseOutcome, type ProseToolInput } from "./proseSchema";

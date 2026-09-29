@@ -1,13 +1,42 @@
 import { z } from "zod";
 import { intentResultSchema } from "@/contracts/intent";
 import { surfaceStateSchema } from "@/contracts/surface";
+import type { Mode } from "@/contracts/surface";
 import type { ComposeOutcome } from "@/contracts/provider";
 import type { DataRecord } from "@/contracts/pack";
 import { credentialStore } from "@/connections";
 import { resolveModelVersion, createJevCaller } from "@/resolver";
-import { createCatalogValidator, createComposerProvider, ComposerProviderError, composeFrameLine, monitorCatalogMeta } from "@/composer";
+import { createCatalogValidator, createComposerProvider, ComposerProviderError, composeFrameLine } from "@/composer";
+import { catalogMeta } from "@/ui/catalogMeta";
 import { NO_SCOPE } from "@/resolver/scope";
 import { getDocsAdapter, getLinearAdapter } from "../packs/_lib/store";
+
+/**
+ * Settings-form primitives (`SecretField`, `ConnectionRow`, `FolderPicker`,
+ * `ModelPicker`) declare `modes: [ALL SIX]` in the real catalog — correct in
+ * the sense that a settings field has no natural "mode," wrong in the sense
+ * that it would let the composer's Tier 1 retrieval genuinely select
+ * `SecretField` for a MONITOR canvas. Excluded here, by name, rather than
+ * silently included — see Docs/composer-shell.md, "The settings-primitive
+ * mode gap". `catalogMeta.forMode` itself stays faithful to the real
+ * catalog (parity with `@/ui/catalog`'s `forMode` is exactly what
+ * `src/ui/catalogMeta.test.ts` checks); this filter is a composer POLICY
+ * decision layered on top, not a change to what the catalog reports.
+ */
+const NOT_COMPOSABLE = new Set(["SecretField", "ConnectionRow", "FolderPicker", "ModelPicker"]);
+function composableCatalogFor(mode: Mode) {
+  return catalogMeta.forMode(mode).filter((spec) => !NOT_COMPOSABLE.has(spec.type));
+}
+/** Same exclusion, applied to `get()` — so a hallucinated `addComponent`
+ *  naming e.g. "SecretField" fails prop validation (unknown type) exactly
+ *  as it would if the type genuinely didn't exist, not just "wasn't
+ *  offered in the prompt." Defense in depth: the prompt not naming it is a
+ *  suggestion, this is the gate. */
+const composableValidatorCatalog = {
+  get(type: string) {
+    return NOT_COMPOSABLE.has(type) ? undefined : catalogMeta.get(type);
+  },
+};
 
 /**
  * `POST /api/compose` — the composer's only HTTP entry point (Agent F, built
@@ -33,21 +62,21 @@ import { getDocsAdapter, getLinearAdapter } from "../packs/_lib/store";
  * `src/composer/anthropicComposer.ts`'s doc comment and
  * `Docs/composer-shell.md`.
  *
- * This route deliberately does NOT import `@/ui`'s real `catalog`. Every
- * Tier 1 primitive file is `"use client"`, and loading that module tree from
- * a Route Handler (statically OR via a runtime `await import()` — both were
- * tried) makes a plain co-located data export (e.g. `proseSpec`) come back
- * `undefined` at request time, which cascades into
- * `catalog.ts`'s own "Duplicate ComponentSpec.type in catalog: undefined"
- * the moment more than one spec is affected — reproduced in isolation with
- * nothing but `import { proseSpec } from "@/ui/primitives/Prose"` in an
- * otherwise-empty route handler, in both `next build` and `next dev`. `@/ui`
- * is not this package's owned path, so instead of reaching in, this route
- * uses `monitorCatalogMeta` (`src/composer/monitorCatalogMeta.ts`) — a
- * hand-mirrored, server-safe `ComponentCatalog` for the five MONITOR-mode
- * specs, cross-checked against the real ones in a Vitest suite (which has no
- * such constraint). Full detail in that file's doc comment and
- * Docs/composer-shell.md, "The catalog import Turbopack constraint".
+ * This route deliberately does NOT import `@/ui`'s real `catalog` (the one
+ * `Shell.tsx`/`SurfaceRenderer.tsx` use client-side). Every Tier 1 primitive
+ * FILE is `"use client"` — `Prose.tsx`, `RecordList.tsx`, etc. — and loading
+ * that module tree from a Route Handler breaks under Turbopack, verified in
+ * both `next build` and `next dev` (Docs/composer-shell.md, "A contract
+ * that fought us", has the original repro). The fix is `@/ui/catalogMeta`:
+ * each primitive is split into `X.meta.ts` (the props schema, description,
+ * modes, manipulations — pure data, no `"use client"`, safe here) and
+ * `X.tsx` (the React component + `export const xSpec = {...xMeta, render}`
+ * for the client side). `catalogMeta.ts` aggregates every `.meta.ts`;
+ * `catalog.ts` aggregates every `.tsx`'s full spec — both derive from the
+ * SAME `xMeta` objects, so there is one source, not two. This used to be
+ * `src/composer/monitorCatalogMeta.ts`, a hand-mirrored six-entry catalog
+ * with its own drift-check test; deleted now that the split makes drift
+ * structurally impossible. Full account in Docs/composer-shell.md.
  */
 
 const requestSchema = z.object({
@@ -136,7 +165,7 @@ export async function POST(request: Request): Promise<Response> {
     );
   }
 
-  const validator = createCatalogValidator(monitorCatalogMeta);
+  const validator = createCatalogValidator(composableValidatorCatalog);
 
   let records: DataRecord[] = [];
   try {
@@ -152,7 +181,7 @@ export async function POST(request: Request): Promise<Response> {
 
   const composer = createComposerProvider(providerStatus.id, {
     apiKey,
-    catalogFor: (mode) => monitorCatalogMeta.forMode(mode),
+    catalogFor: composableCatalogFor,
     tierOne: tierOneDeps,
   });
 
