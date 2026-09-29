@@ -306,6 +306,26 @@ Two packs in the demo:
   first, following taxfix's `src/domain/knowledge/retrieve.ts`; no vector DB is
   warranted at this corpus size (~200 documents).
 
+## The client/server boundary
+
+`src/connections` transitively pulls in `@typesafe-ai/sdk`, `@linear/sdk` and `node:fs`.
+**None of that may enter a `"use client"` component**, and importing the package barrel
+from client code drags all of it in.
+
+The rule, discovered by agent I while building the settings page:
+
+> **Client components import display data from `@/contracts` only.** `@/contracts` is pure
+> Zod and safe for the browser bundle. `@/connections`, `@/packs` and `@/resolver` are
+> server-only.
+
+The concrete proof that it holds is that **`/settings` prerenders statically**. If
+server-only code leaks into a client component, that build step is where it shows up — so
+a static `/settings` in the build output is the regression test, and it costs nothing.
+
+This is also why verifiable data belongs in the contracts rather than in the server
+packages: a settings UI needs model names, context windows and pricing, and it must be
+able to get them without reaching across the boundary.
+
 ## Latency budget
 
 Budgeted per stage, not globally — a blanket p95 is wrong for at least one stage, and

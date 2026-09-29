@@ -37,6 +37,16 @@ export const modelOptionSchema = z.object({
    * Absent means the model takes no tools at all.
    */
   forcedToolChoice: z.boolean().optional(),
+  /**
+   * USD per million tokens. Real published figures, not buckets — a settings UI
+   * can bucket them however it likes, but the contract carries verifiable
+   * numbers so nobody has to editorialize "is this the cheap one".
+   *
+   * Absent means we have not verified pricing for this provider. Absence is the
+   * honest answer; do not estimate.
+   */
+  inputPerMTok: z.number().positive().optional(),
+  outputPerMTok: z.number().positive().optional(),
   notes: z.string().optional(),
 });
 export type ModelOption = z.infer<typeof modelOptionSchema>;
@@ -44,13 +54,16 @@ export type ModelOption = z.infer<typeof modelOptionSchema>;
 /**
  * Shared because three packages need the same list: E builds the registry,
  * F shapes requests per model, H runs the cross-model comparison.
- * Verified against Anthropic's model documentation, 2026-09-29.
+ * Verified against Anthropic's model documentation, 2026-09-29, including
+ * published per-MTok pricing.
  */
 export const ANTHROPIC_MODELS: readonly ModelOption[] = [
   {
     id: "claude-opus-5",
     label: "Claude Opus 5",
     contextWindow: 1_000_000,
+    inputPerMTok: 5,
+    outputPerMTok: 25,
     thinking: "adaptive",
     forcedToolChoice: true,
     notes: "Default. Best balance of capability and cost for composition.",
@@ -59,6 +72,8 @@ export const ANTHROPIC_MODELS: readonly ModelOption[] = [
     id: "claude-sonnet-5",
     label: "Claude Sonnet 5",
     contextWindow: 1_000_000,
+    inputPerMTok: 2,
+    outputPerMTok: 10,
     thinking: "adaptive",
     forcedToolChoice: true,
   },
@@ -66,6 +81,8 @@ export const ANTHROPIC_MODELS: readonly ModelOption[] = [
     id: "claude-haiku-4-5",
     label: "Claude Haiku 4.5",
     contextWindow: 200_000,
+    inputPerMTok: 1,
+    outputPerMTok: 5,
     thinking: "budget_tokens",
     forcedToolChoice: true,
     notes: "Takes budget_tokens, not adaptive. Cheapest composer option.",
@@ -74,6 +91,8 @@ export const ANTHROPIC_MODELS: readonly ModelOption[] = [
     id: "claude-fable-5-1",
     label: "Claude Fable 5.1",
     contextWindow: 1_000_000,
+    inputPerMTok: 10,
+    outputPerMTok: 50,
     thinking: "adaptive",
     forcedToolChoice: false,
     notes: "Forced tool choice returns 400. Most capable, highest cost.",

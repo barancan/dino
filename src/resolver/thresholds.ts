@@ -16,25 +16,14 @@
  * Docs/01-architecture.md, "the confidence gate".
  */
 
-export interface QuestionThresholds {
-  /** Below this, a slot's chosen label is discarded (set to null) rather than
-   *  surfaced as a suggestion nobody asked for. */
-  confidence: number;
-  /** A runner-up probability above this is "a strong second guess" per
-   *  Docs/01-architecture.md — not consumed by the resolver itself, but carried
-   *  here so a threshold source exists once something downstream wants it. */
-  runnerUp: number;
-}
-
-export interface ThresholdConfig {
-  mode: QuestionThresholds;
-  rung: QuestionThresholds;
-  continuity: QuestionThresholds;
-  scope: QuestionThresholds;
-  /** Applied to every closed-vocabulary slot question uniformly; slots are not
-   *  individually named ahead of time, so there is no per-slot-name config. */
-  slots: QuestionThresholds;
-}
+/**
+ * The shape now lives in `src/contracts/intent.ts`, because it is persisted by
+ * the connection store and written by the settings UI — it crosses a boundary,
+ * so it is a data contract with a Zod schema rather than a local interface.
+ * Re-exported here so existing resolver imports keep working.
+ */
+import type { ThresholdConfig } from "@/contracts";
+export type { QuestionThresholds, ThresholdConfig } from "@/contracts";
 
 /**
  * PLACEHOLDER DEFAULTS — not derived from any confidence-vs-accuracy curve.

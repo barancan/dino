@@ -125,4 +125,37 @@ export const stateProjectionSchema = z.object({
 });
 export type StateProjection = z.infer<typeof stateProjectionSchema>;
 
+/**
+ * Confidence thresholds, per question.
+ *
+ * A data contract rather than a resolver constant because it crosses a boundary:
+ * the settings UI writes it, the connection store persists it, and the resolver
+ * reads it back. Agent H derives the real values from a confidence-vs-accuracy
+ * curve; whatever ships before that is a placeholder.
+ *
+ * Thresholds do NOT transfer between question types or model versions —
+ * Typesafe's own example shows one question scoring 0.22 as a Noul and 0.99 as a
+ * Choice. Re-derive on every model bump.
+ */
+export const questionThresholdsSchema = z.object({
+  /** Below this, a slot's chosen label is discarded rather than surfaced as a
+   *  suggestion nobody asked for. */
+  confidence: z.number().min(0).max(1),
+  /** Above this, a runner-up is "a strong second guess" — the honest, renderable
+   *  version of "I am not sure what you meant". */
+  runnerUp: z.number().min(0).max(1),
+});
+export type QuestionThresholds = z.infer<typeof questionThresholdsSchema>;
+
+export const thresholdConfigSchema = z.object({
+  mode: questionThresholdsSchema,
+  rung: questionThresholdsSchema,
+  continuity: questionThresholdsSchema,
+  scope: questionThresholdsSchema,
+  /** Applied uniformly to every closed-vocabulary slot question; slots are not
+   *  named ahead of time, so there is no per-slot config. */
+  slots: questionThresholdsSchema,
+});
+export type ThresholdConfig = z.infer<typeof thresholdConfigSchema>;
+
 export type { Mode };

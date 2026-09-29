@@ -3,10 +3,24 @@ import { TypeSafeClient } from "@typesafe-ai/sdk";
 import type { ProviderSpec } from "@/contracts";
 import { JEV_DEFAULT_MODEL } from "@/contracts";
 import { errorMessage } from "../util";
+import { thresholdConfigSchema } from "@/contracts";
 
-/** Jev is pinned, not user-selectable in this POC (ADR 0002: never `jev-latest`).
- *  No other settings apply. */
-export const typesafeSettingsSchema = z.object({}).strict();
+/**
+ * Jev's model is pinned, not user-selectable (ADR 0002: never `jev-latest`).
+ *
+ * Confidence thresholds do belong here, though. Agent I built the threshold
+ * controls the spec asked for and then had nowhere to put them — the spec
+ * specified a UI for something with no storage. Thresholds are resolver
+ * configuration keyed to a pinned model version, so the Typesafe connection is
+ * their natural home.
+ *
+ * Optional because they are meaningless until agent H's confidence-vs-accuracy
+ * curve exists. Absent means "use DEFAULT_THRESHOLDS", which are placeholders
+ * and labelled as such.
+ */
+export const typesafeSettingsSchema = z
+  .object({ thresholds: thresholdConfigSchema.optional() })
+  .strict();
 
 /**
  * Jev is a classifier (`systemOne`), not a chat/generation model — `contextWindow`,
