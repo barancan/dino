@@ -106,8 +106,29 @@ export const surfacePatchSchema = z.discriminatedUnion("op", [
     parent: z.string(),
     index: z.number().int().nonnegative(),
   }),
-  /** The cheap path. Must stay cheap — it never touches `components`. */
-  z.object({ op: z.literal("updateData"), path: z.string(), value: z.unknown() }),
+  /**
+   * The cheap path. Must stay cheap — it never touches `components`.
+   *
+   * `sources` carries the provenance FOR THIS VALUE, atomically with the write,
+   * so a value and its source can never diverge. This is the only way provenance
+   * changes: there is deliberately no standalone setProvenance op, because a
+   * provenance write that can drift from the value it describes is worse than
+   * none at all.
+   *
+   *   absent      leave provenance at this path untouched
+   *   SourceRef[] set provenance at this path
+   *   null        clear provenance at this path
+   *
+   * `null` rather than `undefined` because the inverse of "wrote a sourced value
+   * where none existed" must be expressible in JSON, and absent-vs-undefined is
+   * indistinguishable once serialized.
+   */
+  z.object({
+    op: z.literal("updateData"),
+    path: z.string(),
+    value: z.unknown(),
+    sources: z.array(sourceRefSchema).nullish(),
+  }),
   z.object({ op: z.literal("setMode"), mode: modeSchema }),
 ]);
 export type SurfacePatch = z.infer<typeof surfacePatchSchema>;
