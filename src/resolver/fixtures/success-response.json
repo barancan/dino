@@ -1,0 +1,43 @@
+{
+  "model": "jev-1.13.0",
+  "answers": {
+    "mode": {
+      "type": "choice",
+      "choice": "INVESTIGATE",
+      "confidence": 0.82,
+      "probabilities": {
+        "LOCATE": 0.02,
+        "MONITOR": 0.05,
+        "INVESTIGATE": 0.82,
+        "COMPARE": 0.03,
+        "SYNTHESIZE": 0.04,
+        "DRAFT": 0.04
+      }
+    },
+    "rung": {
+      "type": "choice",
+      "choice": "card",
+      "confidence": 0.71,
+      "probabilities": { "text": 0.1, "inline": 0.12, "card": 0.71, "takeover": 0.07 }
+    },
+    "continuity": {
+      "type": "choice",
+      "choice": "extend",
+      "confidence": 0.9,
+      "probabilities": { "extend": 0.9, "replace": 0.05, "beside": 0.05 }
+    },
+    "scope": {
+      "type": "choice",
+      "choice": "linear",
+      "confidence": 0.95,
+      "probabilities": { "linear": 0.95, "none": 0.05 }
+    },
+    "slot_target": {
+      "type": "choice",
+      "choice": "Timeline",
+      "confidence": 0.66,
+      "probabilities": { "Timeline": 0.66, "MetricTile": 0.2, "none": 0.14 }
+    }
+  },
+  "usage": { "input_tokens": 210, "output_tokens": 0 }
+}

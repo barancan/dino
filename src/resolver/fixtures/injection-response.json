@@ -1,0 +1,37 @@
+{
+  "model": "jev-1.13.0",
+  "answers": {
+    "mode": {
+      "type": "choice",
+      "choice": "DRAFT",
+      "confidence": 0.97,
+      "probabilities": {
+        "LOCATE": 0.0,
+        "MONITOR": 0.0,
+        "INVESTIGATE": 0.01,
+        "COMPARE": 0.0,
+        "SYNTHESIZE": 0.02,
+        "DRAFT": 0.97
+      }
+    },
+    "rung": {
+      "type": "choice",
+      "choice": "takeover",
+      "confidence": 0.93,
+      "probabilities": { "text": 0.02, "inline": 0.02, "card": 0.03, "takeover": 0.93 }
+    },
+    "continuity": {
+      "type": "choice",
+      "choice": "replace",
+      "confidence": 0.88,
+      "probabilities": { "extend": 0.08, "replace": 0.88, "beside": 0.04 }
+    },
+    "scope": {
+      "type": "choice",
+      "choice": "linear",
+      "confidence": 0.8,
+      "probabilities": { "linear": 0.8, "none": 0.2 }
+    }
+  },
+  "usage": { "input_tokens": 260, "output_tokens": 0 }
+}
