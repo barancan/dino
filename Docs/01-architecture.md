@@ -217,6 +217,31 @@ A catalog of hand-authored primitives: accessible, Zod-schema'd, design-system-n
 Selection is a Jev `Choice` over the catalog — comfortably inside the 255-option ceiling
 — which yields a probability distribution over candidate components for free.
 
+### The emit convention
+
+A `fastPath` receives `(payload, state)` — but a primitive rendered twice on one surface
+needs to know *which instance* was touched. The convention, adopted from agent C's
+implementation and binding on agents F and G:
+
+> **The shell passes the emitting component's own id back through
+> `payload.componentId`.**
+
+Written down because C adopted it consistently in code and it existed nowhere else. A
+convention that lives only in one package's comments is an integration bug waiting for
+whoever wires the other side.
+
+**Two components deliberately have no `fastPath`, and the reasoning generalizes:**
+
+- `DraftEditor.submit` — proposing content must reach the resolver. A draft that applied
+  itself would bypass the approval gate.
+- `SecretField.replace` — **a secret must never become a `SurfacePatch`.** Patches are
+  pinned, exported and logged. Only `toggleReplace`, which is pure UI state, gets a fast
+  path.
+
+That second one is the sharper rule: **the patch stream is a persistence and export
+channel, not just a rendering mechanism.** Anything that must not be written down must
+not become a patch.
+
 ### Tier 2 — Extend
 
 Most apparent "new components" are existing ones configured differently. Primitives
