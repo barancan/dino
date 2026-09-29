@@ -1,5 +1,5 @@
 import { surfacePatchSchema } from "@/contracts/surface";
-import type { SurfaceComponent, SurfacePatch, SurfaceState } from "@/contracts/surface";
+import type { SourceRef, SurfaceComponent, SurfacePatch, SurfaceState } from "@/contracts/surface";
 import type { PatchValidator } from "@/contracts/component";
 import { DataPathError } from "./errors";
 import { encodeSegment, findRestorePoint, parseDataPath, setAtPath } from "./data-path";
@@ -9,7 +9,7 @@ import type { BatchResult, PatchErr, PatchOk, PatchResult } from "./types";
 function err(error: string): PatchErr {
   return { ok: false, error };
 }
-function ok(state: SurfaceState, inverse: SurfacePatch): PatchOk {
+function ok(state: SurfaceState, inverse: readonly SurfacePatch[]): PatchOk {
   return { ok: true, state, inverse };
 }
 
@@ -52,7 +52,7 @@ function applyAddComponent(
   // removeComponent recomputes the parent/index from state itself, so it is
   // the correct inverse regardless of where this insert landed.
   const inverse: SurfacePatch = { op: "removeComponent", id: patch.id };
-  return ok(nextState, inverse);
+  return ok(nextState, [inverse]);
 }
 
 function applyRemoveComponent(
@@ -87,7 +87,7 @@ function applyRemoveComponent(
     component: existing,
     ...(location ? { parent: location.parentId, index: location.index } : {}),
   };
-  return ok(nextState, inverse);
+  return ok(nextState, [inverse]);
 }
 
 function applyUpdateProps(
@@ -122,7 +122,7 @@ function applyUpdateProps(
   };
   const nextState: SurfaceState = { ...state, components };
   const inverse: SurfacePatch = { op: "updateProps", id: patch.id, props: oldForInverse };
-  return ok(nextState, inverse);
+  return ok(nextState, [inverse]);
 }
 
 function applyMoveComponent(
@@ -174,7 +174,7 @@ function applyMoveComponent(
 
   const nextState: SurfaceState = { ...state, components };
   const inverse: SurfacePatch = { op: "moveComponent", id: patch.id, parent: location.parentId, index: location.index };
-  return ok(nextState, inverse);
+  return ok(nextState, [inverse]);
 }
 
 function applyUpdateData(
@@ -183,18 +183,70 @@ function applyUpdateData(
 ): PatchResult {
   try {
     const segments = parseDataPath(patch.path);
-    // Computed from `state.data` BEFORE the write — see `findRestorePoint`
-    // for why this can't be reconstructed after the fact.
+    // Computed from `state.data`/`state.provenance` BEFORE the write — see
+    // `findRestorePoint` for why the value side can't be reconstructed after
+    // the fact, and README.md for why the same is true of provenance.
     const restore = findRestorePoint(state.data, segments);
     const nextData = setAtPath(state.data, segments, patch.value);
+
+    // `sources` is `.nullish()`: absent leaves provenance untouched, an
+    // array sets it, `null` clears it. Keyed by `patch.path` EXACTLY — the
+    // literal path this write's caller named — never by `restore.path`,
+    // which may be a shallower ancestor purely for the value's sake.
+    const sources = patch.sources;
+    const provenanceTouched = sources !== undefined;
+    let nextProvenance = state.provenance;
+    if (sources !== undefined) {
+      nextProvenance = { ...state.provenance };
+      if (sources === null) {
+        delete nextProvenance[patch.path];
+      } else {
+        nextProvenance[patch.path] = sources;
+      }
+    }
+
     // `components` is intentionally the SAME reference: updateData never
     // restructures the component graph. See surface/README.md.
-    const nextState: SurfaceState = { ...state, data: nextData };
-    const inverse: SurfacePatch = {
-      op: "updateData",
-      path: `/${restore.path.map(encodeSegment).join("/")}`,
-      value: restore.value,
-    };
+    const nextState: SurfaceState = { ...state, data: nextData, provenance: nextProvenance };
+
+    const shortened = restore.path.length < segments.length;
+    const restorePath = `/${restore.path.map(encodeSegment).join("/")}`;
+
+    let inverse: SurfacePatch[];
+    if (!shortened) {
+      // The ordinary case: the value's restore point IS the write's own
+      // path, so one patch carries both value and provenance.
+      inverse = [
+        {
+          op: "updateData",
+          path: patch.path,
+          value: restore.value,
+          ...(provenanceTouched ? { sources: priorSources(state, patch.path) } : {}),
+        },
+      ];
+    } else if (!provenanceTouched) {
+      // The write auto-vivified or overwrote through a scalar, but touched
+      // no provenance — exactly the pre-existing shortened-path case.
+      inverse = [{ op: "updateData", path: restorePath, value: restore.value }];
+    } else {
+      // Both at once: the value's restore point is a shallower ANCESTOR of
+      // `patch.path` (findRestorePoint only shortens when `patch.path`
+      // itself didn't exist before), but `sources` must be restored/cleared
+      // at `patch.path` exactly. One `{path, value, sources}` tuple cannot
+      // name two different paths, so this takes two steps — see README.md
+      // for why they're safe to apply in either relative order:
+      //  1. patch.path itself: it did not exist a moment ago (guaranteed by
+      //     `shortened`), so its value-restore is a no-op-safe delete;
+      //     `sources` clears/restores provenance at the exact key the
+      //     forward write touched.
+      //  2. restorePath (the shallower ancestor): restores the value —
+      //     this alone is enough to fully undo the value side, regardless
+      //     of what step 1 already did to the (now superseded) subtree.
+      inverse = [
+        { op: "updateData", path: patch.path, value: undefined, sources: priorSources(state, patch.path) },
+        { op: "updateData", path: restorePath, value: restore.value },
+      ];
+    }
     return ok(nextState, inverse);
   } catch (error) {
     if (error instanceof DataPathError) {
@@ -204,10 +256,16 @@ function applyUpdateData(
   }
 }
 
+/** What `provenance[path]` was, in the "restore/clear via `sources`" shape:
+ *  the exact array if the key existed, `null` (clear) if it did not. */
+function priorSources(state: SurfaceState, path: string): SourceRef[] | null {
+  return Object.hasOwn(state.provenance, path) ? state.provenance[path]! : null;
+}
+
 function applySetMode(state: SurfaceState, patch: Extract<SurfacePatch, { op: "setMode" }>): PatchResult {
   const inverse: SurfacePatch = { op: "setMode", mode: state.mode };
   const nextState: SurfaceState = { ...state, mode: patch.mode };
-  return ok(nextState, inverse);
+  return ok(nextState, [inverse]);
 }
 
 /**
@@ -260,7 +318,7 @@ export function applyBatch(
       return { ok: false, error: result.error };
     }
     current = result.state;
-    inverses.push(result.inverse);
+    inverses.push(...result.inverse);
   }
   return { ok: true, state: current, inverse: inverses };
 }

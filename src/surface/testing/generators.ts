@@ -53,6 +53,19 @@ function randomSourceRef(rng: Rng): SourceRef {
   };
 }
 
+/** `updateData.sources`: absent (leave provenance untouched), `null`
+ *  (clear), or an array (possibly empty) of refs (set). Weighted toward
+ *  "absent" since that's the common case in real usage, but present/null
+ *  often enough that every `updateData`-generating property test case sees
+ *  a healthy mix of all three. */
+function randomSources(rng: Rng): SourceRef[] | null | undefined {
+  const roll = rng.next();
+  if (roll < 0.5) return undefined;
+  if (roll < 0.7) return null;
+  const count = rng.int(3);
+  return Array.from({ length: count }, () => randomSourceRef(rng));
+}
+
 export interface GeneratedState {
   state: SurfaceState;
   /** Non-root component ids present in `state.components`, for picking
@@ -162,7 +175,8 @@ export function randomPatch(rng: Rng, state: SurfaceState): SurfacePatch | null 
         rng.bool(0.4) ? `/${rng.pick(["count", "label", "0"])}` : ""
       }`;
       const value = rng.bool(0.15) ? undefined : randomJsonValue(rng, 1);
-      return { op: "updateData", path, value };
+      const sources = randomSources(rng);
+      return { op: "updateData", path, value, sources };
     }
     default: {
       // setMode
@@ -175,8 +189,10 @@ export interface GeneratedSequence {
   finalState: SurfaceState;
   /** Patches that were actually applied, in order. */
   applied: SurfacePatch[];
-  /** Inverse of `applied[i]`, same order — reverse this array to undo the
-   *  whole sequence. */
+  /** Every applied patch's own inverse step(s) — usually one, occasionally
+   *  two for `updateData` (see `PatchOk.inverse`) — concatenated in the
+   *  same order as `applied`. Reverse this whole array to undo the
+   *  sequence. */
   inverses: SurfacePatch[];
 }
 
@@ -202,7 +218,7 @@ export function generateSequence(
     if (!result.ok) continue;
     current = result.state;
     applied.push(patch);
-    inverses.push(result.inverse);
+    inverses.push(...result.inverse);
   }
   return { finalState: current, applied, inverses };
 }

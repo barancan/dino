@@ -12,7 +12,7 @@ is a `SurfacePatch` applied through this package.
 ## API
 
 ```ts
-applyPatch(state, patch, validator) -> { ok: true, state, inverse } | { ok: false, error }
+applyPatch(state, patch, validator) -> { ok: true, state, inverse: SurfacePatch[] } | { ok: false, error }
 applyBatch(state, patches, validator) -> { ok: true, state, inverse: SurfacePatch[] } | { ok: false, error }
 ```
 
@@ -21,6 +21,16 @@ gets back only an error — never a partial state. `applyBatch` is therefore
 atomic by construction: if patch *n* fails, patches `1..n-1` were applied to
 an intermediate value that is simply discarded, and the original `state`
 reference the caller holds is untouched.
+
+**`inverse` is an array, not a single patch.** Applying its elements *in
+order* undoes the original patch. It is non-empty and almost always length
+1 — every op except `updateData` always returns exactly one. `updateData`
+returns two only when a single write both auto-vivifies/overwrites-through-a-
+scalar AND carries `sources`; see "Provenance" below for why one
+`{path, value, sources}` tuple can't express that case. `applyBatch`
+concatenates every input patch's own inverse steps, in order; to undo the
+whole batch, apply `[...inverse].reverse()` — a patch's own multi-step
+inverse is safe to have reversed relative to itself too (see "Provenance").
 
 `validator: PatchValidator` (from `src/contracts/component.ts`) is injected
 by the caller. It gates the two ops that write component props
@@ -111,7 +121,7 @@ than worked around by widening the contract.
 
 Inverse: `moveComponent` back to the original parent and index.
 
-### `updateData { path, value }`
+### `updateData { path, value, sources? }`
 The cheap path. Writes `value` at `path` inside `data` only —
 **`components` is passed through by reference, never copied or touched.**
 `path` is JSON-pointer-ish per the contract (leading `/`, `~1`/`~0`
@@ -166,17 +176,68 @@ Sets `state.mode`. Inverse: `setMode` with the previous mode.
 
 ## Provenance
 
-`SurfacePatch` has no op that writes `provenance` — it's populated by
-whoever introduces a value (a data adapter, the composer attaching
-`SourceRef`s), not by this reducer. What this package owns is making the gap
-*queryable*, per the implementation spec ("writing a value without a
-SourceRef is allowed but flagged, and the flag is queryable"):
+`sources` is the only way `provenance` changes. It travels on `updateData`,
+atomically with the value it describes, keyed by `path` **exactly as
+given** — never by whatever shorter `findRestorePoint` prefix the value
+side might use (see below):
+
+- **absent** (the field left out, or explicitly `undefined`) — leave
+  `provenance[path]` untouched.
+- **`SourceRef[]`** (possibly empty) — set `provenance[path]` to exactly
+  that array.
+- **`null`** — clear `provenance[path]`.
+
+There is deliberately no standalone `setProvenance` op — see
+`contracts/surface.ts`: a provenance write that can drift from the value it
+describes is worse than none. `null` rather than `undefined` for "clear" is
+what makes the inverse of "wrote a sourced value where none existed"
+expressible at all: `undefined` already means "leave alone," so it can't
+also mean "there was nothing here before, put it back to nothing."
+
+Inverse: whatever `provenance[path]` was a moment before this write —
+`null` if it didn't have an entry, the exact prior array if it did.
+
+**Why this sometimes needs a second inverse step.** `findRestorePoint`
+(used for the *value* side, see above) can resolve to a prefix shorter than
+`path` itself, when the write auto-vivifies or writes through a scalar. In
+that case `path` itself provably did not exist a moment ago — but
+`provenance` is a flat dictionary, structurally unrelated to `data`'s
+nesting, and is keyed by the *exact* `path`, not by whatever ancestor
+prefix the value happened to need. A single `{path, value, sources}` tuple
+cannot name two different paths, so when a write both shortens (for the
+value) AND touches `sources`, the inverse is two steps instead of one:
+
+1. **At `path` itself** (the full, original path): `value: undefined`
+   (guaranteed a no-op-safe delete — see above) and `sources` restoring or
+   clearing provenance at that exact key.
+2. **At the shorter `findRestorePoint` path**: the ordinary value restore,
+   with `sources` left untouched (nothing more to do there).
+
+The relative order between these two doesn't matter: step 2's write/delete
+is a *full replace* at the shallower ancestor, so it produces the correct
+final value regardless of whether step 1 ran before it (in which case step
+2 simply overwrites/removes whatever step 1 left behind) or after it (in
+which case step 1's own value-write becomes a no-op, since step 2 already
+removed everything under that ancestor — but its `sources` clear/restore
+still applies unconditionally, independent of `data`'s state). This is also
+why `applyBatch`'s "reverse the whole flattened inverse list to undo a
+batch" stays correct even though some patches contribute two steps instead
+of one — see the property test `"the two-step inverse round-trips even
+applied in the opposite relative order"` in `reducer.test.ts`.
+
+When the write's own path is reached cleanly through existing containers
+(the common case), this collapses to one step, identical to before this
+field existed.
+
+`unsourcedDataPaths` / `orphanedProvenancePaths` (`provenance.ts`) query the
+gap between `data` and `provenance` that can still arise (a value written
+with no `sources`, or a `sources`-less delete leaving a stale entry behind):
 
 - `unsourcedDataPaths(state)` — every leaf path in `data` with no (or an
   empty) `provenance` entry.
 - `orphanedProvenancePaths(state)` — the complement: `provenance` entries
-  that no longer point at anything live in `data` (e.g. the value was later
-  deleted via `updateData`). Nothing prunes these automatically.
+  that no longer point at anything live in `data`. Nothing prunes these
+  automatically.
 
 ## `revision`
 
@@ -200,10 +261,14 @@ patches directly through `applyPatch`/`applyBatch` without going through
   cycle, malformed path, batch atomicity, validator rejection).
 - `reducer.property.test.ts` — the core guarantees, generated (see
   `testing/`, a hand-rolled seeded generator — there is no property-testing
-  library in `package.json` and this package adds no dependencies):
+  library in `package.json` and this package adds no dependencies). Every
+  generated `updateData` patch carries a `sources` roll (absent / `null` /
+  an array), so the invertibility property below exercises the one- and
+  two-step inverse paths, and every provenance state (untouched / set /
+  cleared), without a single hand-picked case:
   1. **Invertibility**: for ≥1000 random patch sequences, applying the
      sequence and then its inverses in reverse order returns byte-identical
-     (deep-equal) original state.
+     (deep-equal) original state — `provenance` included.
   2. **`updateData` never restructures**: for ≥1000 random `updateData`-only
      sequences, `state.components` keeps the same object identity
      throughout, not just deep-equality.

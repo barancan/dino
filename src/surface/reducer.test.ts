@@ -33,7 +33,7 @@ describe("addComponent", () => {
     if (!result.ok) return;
     expect(result.state.components["b"]).toEqual(patch.component);
     expect(result.state.components["root"]!.children).toEqual(["a"]); // untouched
-    expect(result.inverse).toEqual({ op: "removeComponent", id: "b" });
+    expect(result.inverse).toEqual([{ op: "removeComponent", id: "b" }]);
   });
 
   it("splices into parent.children at the given index", () => {
@@ -127,7 +127,7 @@ describe("addComponent", () => {
     const forward = applyPatch(state, patch, permissiveValidator);
     expect(forward.ok).toBe(true);
     if (!forward.ok) return;
-    const back = applyPatch(forward.state, forward.inverse, permissiveValidator);
+    const back = applyBatch(forward.state, forward.inverse, permissiveValidator);
     expect(back.ok).toBe(true);
     if (!back.ok) return;
     expect(deepEqual(back.state, state)).toBe(true);
@@ -174,7 +174,7 @@ describe("removeComponent", () => {
     expect(result.state.components["leaf"]).toBeDefined();
     expect(result.state.components["root"]!.children).toBeUndefined();
 
-    const back = applyPatch(result.state, result.inverse, permissiveValidator);
+    const back = applyBatch(result.state, result.inverse, permissiveValidator);
     expect(back.ok).toBe(true);
     if (!back.ok) return;
     expect(deepEqual(back.state, state)).toBe(true);
@@ -191,13 +191,15 @@ describe("removeComponent", () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.state.components["orphan"]).toBeUndefined();
-    expect(result.inverse).toEqual({
-      op: "addComponent",
-      id: "orphan",
-      component: { id: "orphan", type: "box", props: {}, provisional: true },
-    });
+    expect(result.inverse).toEqual([
+      {
+        op: "addComponent",
+        id: "orphan",
+        component: { id: "orphan", type: "box", props: {}, provisional: true },
+      },
+    ]);
 
-    const back = applyPatch(result.state, result.inverse, permissiveValidator);
+    const back = applyBatch(result.state, result.inverse, permissiveValidator);
     expect(back.ok).toBe(true);
     if (!back.ok) return;
     expect(deepEqual(back.state, state)).toBe(true);
@@ -219,7 +221,7 @@ describe("updateProps", () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.state.components["a"]!.props).toEqual({});
-    expect(result.inverse).toEqual({ op: "updateProps", id: "a", props: { title: "A" } });
+    expect(result.inverse).toEqual([{ op: "updateProps", id: "a", props: { title: "A" } }]);
   });
 
   it("rejects an unknown id", () => {
@@ -242,7 +244,7 @@ describe("updateProps", () => {
     const forward = applyPatch(state, { op: "updateProps", id: "a", props: { title: undefined, extra: 1 } }, permissiveValidator);
     expect(forward.ok).toBe(true);
     if (!forward.ok) return;
-    const back = applyPatch(forward.state, forward.inverse, permissiveValidator);
+    const back = applyBatch(forward.state, forward.inverse, permissiveValidator);
     expect(back.ok).toBe(true);
     if (!back.ok) return;
     expect(deepEqual(back.state, state)).toBe(true);
@@ -271,7 +273,7 @@ describe("moveComponent", () => {
     expect(result.state.components["a"]!.children).toBeUndefined();
     expect(result.state.components["b"]!.children).toEqual(["c"]);
 
-    const back = applyPatch(result.state, result.inverse, permissiveValidator);
+    const back = applyBatch(result.state, result.inverse, permissiveValidator);
     expect(back.ok).toBe(true);
     if (!back.ok) return;
     expect(deepEqual(back.state, state)).toBe(true);
@@ -292,7 +294,7 @@ describe("moveComponent", () => {
     if (!result.ok) return;
     expect(result.state.components["root"]!.children).toEqual(["a", "c", "d", "b"]);
 
-    const back = applyPatch(result.state, result.inverse, permissiveValidator);
+    const back = applyBatch(result.state, result.inverse, permissiveValidator);
     expect(back.ok).toBe(true);
     if (!back.ok) return;
     expect(back.state.components["root"]!.children).toEqual(["a", "b", "c", "d"]);
@@ -362,9 +364,9 @@ describe("updateData", () => {
     expect(forward.ok).toBe(true);
     if (!forward.ok) return;
     expect(Object.hasOwn(forward.state.data, "notes")).toBe(false);
-    expect(forward.inverse).toEqual({ op: "updateData", path: "/notes", value: "hello" });
+    expect(forward.inverse).toEqual([{ op: "updateData", path: "/notes", value: "hello" }]);
 
-    const back = applyPatch(forward.state, forward.inverse, permissiveValidator);
+    const back = applyBatch(forward.state, forward.inverse, permissiveValidator);
     expect(back.ok).toBe(true);
     if (!back.ok) return;
     expect(deepEqual(back.state, state)).toBe(true);
@@ -375,7 +377,7 @@ describe("updateData", () => {
     const forward = applyPatch(state, { op: "updateData", path: "/fresh", value: 1 }, permissiveValidator);
     expect(forward.ok).toBe(true);
     if (!forward.ok) return;
-    expect(forward.inverse).toEqual({ op: "updateData", path: "/fresh", value: undefined });
+    expect(forward.inverse).toEqual([{ op: "updateData", path: "/fresh", value: undefined }]);
   });
 
   it("indexes into arrays by numeric segment", () => {
@@ -396,9 +398,9 @@ describe("updateData", () => {
     expect(forward.ok).toBe(true);
     if (!forward.ok) return;
     // Not "/cohorts/churned/count" — the whole `cohorts` branch is new.
-    expect(forward.inverse).toEqual({ op: "updateData", path: "/cohorts", value: undefined });
+    expect(forward.inverse).toEqual([{ op: "updateData", path: "/cohorts", value: undefined }]);
 
-    const back = applyPatch(forward.state, forward.inverse, permissiveValidator);
+    const back = applyBatch(forward.state, forward.inverse, permissiveValidator);
     expect(back.ok).toBe(true);
     if (!back.ok) return;
     expect(deepEqual(back.state, state)).toBe(true);
@@ -410,9 +412,9 @@ describe("updateData", () => {
     expect(forward.ok).toBe(true);
     if (!forward.ok) return;
     expect(forward.state.data["notes"]).toEqual({ "0": "x" });
-    expect(forward.inverse).toEqual({ op: "updateData", path: "/notes", value: null });
+    expect(forward.inverse).toEqual([{ op: "updateData", path: "/notes", value: null }]);
 
-    const back = applyPatch(forward.state, forward.inverse, permissiveValidator);
+    const back = applyBatch(forward.state, forward.inverse, permissiveValidator);
     expect(back.ok).toBe(true);
     if (!back.ok) return;
     expect(deepEqual(back.state, state)).toBe(true);
@@ -423,9 +425,9 @@ describe("updateData", () => {
     const forward = applyPatch(state, { op: "updateData", path: "/metrics/label", value: "x" }, permissiveValidator);
     expect(forward.ok).toBe(true);
     if (!forward.ok) return;
-    expect(forward.inverse).toEqual({ op: "updateData", path: "/metrics/label", value: undefined });
+    expect(forward.inverse).toEqual([{ op: "updateData", path: "/metrics/label", value: undefined }]);
 
-    const back = applyPatch(forward.state, forward.inverse, permissiveValidator);
+    const back = applyBatch(forward.state, forward.inverse, permissiveValidator);
     expect(back.ok).toBe(true);
     if (!back.ok) return;
     // `metrics` survives as the pre-existing `{}`, not deleted wholesale.
@@ -439,7 +441,7 @@ describe("updateData", () => {
     if (!forward.ok) return;
     expect(forward.state.data["metrics"]).toEqual([null, true]);
 
-    const back = applyPatch(forward.state, forward.inverse, permissiveValidator);
+    const back = applyBatch(forward.state, forward.inverse, permissiveValidator);
     expect(back.ok).toBe(true);
     if (!back.ok) return;
     expect(deepEqual(back.state, state)).toBe(true);
@@ -452,7 +454,7 @@ describe("updateData", () => {
     if (!forward.ok) return;
     expect(forward.state.data["metrics"]).toEqual([false]);
 
-    const back = applyPatch(forward.state, forward.inverse, permissiveValidator);
+    const back = applyBatch(forward.state, forward.inverse, permissiveValidator);
     expect(back.ok).toBe(true);
     if (!back.ok) return;
     expect(deepEqual(back.state, state)).toBe(true);
@@ -477,6 +479,196 @@ describe("updateData", () => {
   });
 });
 
+describe("updateData — provenance (sources)", () => {
+  const ref = { packId: "p", recordId: "r", label: "Live feed" };
+
+  it("sources absent leaves provenance untouched (same reference)", () => {
+    const state = baseState({ provenance: { "/notes": [ref] } });
+    const result = applyPatch(state, { op: "updateData", path: "/notes", value: "updated" }, permissiveValidator);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.state.provenance).toBe(state.provenance);
+  });
+
+  it("sources: array sets provenance at the write's own path", () => {
+    const state = baseState({ provenance: {} });
+    const result = applyPatch(
+      state,
+      { op: "updateData", path: "/notes", value: "updated", sources: [ref] },
+      permissiveValidator,
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.state.provenance).toEqual({ "/notes": [ref] });
+  });
+
+  it("undoing a sourced write where there was NO prior provenance clears it back to absent — not an empty array, not left behind", () => {
+    const state = baseState({ provenance: {} });
+    const forward = applyPatch(
+      state,
+      { op: "updateData", path: "/notes", value: "updated", sources: [ref] },
+      permissiveValidator,
+    );
+    expect(forward.ok).toBe(true);
+    if (!forward.ok) return;
+    expect(forward.inverse).toEqual([{ op: "updateData", path: "/notes", value: "hello", sources: null }]);
+
+    const back = applyBatch(forward.state, forward.inverse, permissiveValidator);
+    expect(back.ok).toBe(true);
+    if (!back.ok) return;
+    expect(Object.hasOwn(back.state.provenance, "/notes")).toBe(false);
+    expect(deepEqual(back.state, state)).toBe(true);
+  });
+
+  it("undoing a sourced write where provenance ALREADY existed restores the exact prior array", () => {
+    const priorRef = { packId: "old", recordId: "1", label: "Snapshot" };
+    const state = baseState({ provenance: { "/notes": [priorRef] } });
+    const forward = applyPatch(
+      state,
+      { op: "updateData", path: "/notes", value: "updated", sources: [ref] },
+      permissiveValidator,
+    );
+    expect(forward.ok).toBe(true);
+    if (!forward.ok) return;
+    expect(forward.inverse).toEqual([
+      { op: "updateData", path: "/notes", value: "hello", sources: [priorRef] },
+    ]);
+
+    const back = applyBatch(forward.state, forward.inverse, permissiveValidator);
+    expect(back.ok).toBe(true);
+    if (!back.ok) return;
+    expect(deepEqual(back.state, state)).toBe(true);
+  });
+
+  it("sources: null clears existing provenance, and round-trips", () => {
+    const state = baseState({ provenance: { "/notes": [ref] } });
+    const forward = applyPatch(
+      state,
+      { op: "updateData", path: "/notes", value: "updated", sources: null },
+      permissiveValidator,
+    );
+    expect(forward.ok).toBe(true);
+    if (!forward.ok) return;
+    expect(Object.hasOwn(forward.state.provenance, "/notes")).toBe(false);
+    expect(forward.inverse).toEqual([{ op: "updateData", path: "/notes", value: "hello", sources: [ref] }]);
+
+    const back = applyBatch(forward.state, forward.inverse, permissiveValidator);
+    expect(back.ok).toBe(true);
+    if (!back.ok) return;
+    expect(deepEqual(back.state, state)).toBe(true);
+  });
+
+  it("sources: null when nothing existed is a no-op that still round-trips", () => {
+    const state = baseState({ provenance: {} });
+    const forward = applyPatch(
+      state,
+      { op: "updateData", path: "/notes", value: "updated", sources: null },
+      permissiveValidator,
+    );
+    expect(forward.ok).toBe(true);
+    if (!forward.ok) return;
+    expect(Object.hasOwn(forward.state.provenance, "/notes")).toBe(false);
+
+    const back = applyBatch(forward.state, forward.inverse, permissiveValidator);
+    expect(back.ok).toBe(true);
+    if (!back.ok) return;
+    expect(deepEqual(back.state, state)).toBe(true);
+  });
+
+  it("a write that auto-vivifies AND carries sources needs two inverse steps, and both round-trip exactly", () => {
+    const state = baseState({ data: {}, provenance: {} });
+    const forward = applyPatch(
+      state,
+      { op: "updateData", path: "/cohorts/churned/count", value: 5, sources: [ref] },
+      permissiveValidator,
+    );
+    expect(forward.ok).toBe(true);
+    if (!forward.ok) return;
+    expect(forward.state.data).toEqual({ cohorts: { churned: { count: 5 } } });
+    expect(forward.state.provenance).toEqual({ "/cohorts/churned/count": [ref] });
+
+    // Step 1 clears provenance at the EXACT deep path the write named; step
+    // 2 deletes the shallow, newly-vivified branch from `data`. A single
+    // {path, value, sources} tuple cannot express both — see README.md.
+    expect(forward.inverse).toEqual([
+      { op: "updateData", path: "/cohorts/churned/count", value: undefined, sources: null },
+      { op: "updateData", path: "/cohorts", value: undefined },
+    ]);
+
+    const back = applyBatch(forward.state, forward.inverse, permissiveValidator);
+    expect(back.ok).toBe(true);
+    if (!back.ok) return;
+    expect(deepEqual(back.state, state)).toBe(true);
+    expect(Object.hasOwn(back.state.provenance, "/cohorts/churned/count")).toBe(false);
+  });
+
+  it("the two-step inverse round-trips even applied in the opposite relative order (order-independence)", () => {
+    const state = baseState({ data: {}, provenance: {} });
+    const forward = applyPatch(
+      state,
+      { op: "updateData", path: "/cohorts/churned/count", value: 5, sources: [ref] },
+      permissiveValidator,
+    );
+    expect(forward.ok).toBe(true);
+    if (!forward.ok) return;
+
+    const reversedSteps = [...forward.inverse].reverse();
+    const back = applyBatch(forward.state, reversedSteps, permissiveValidator);
+    expect(back.ok).toBe(true);
+    if (!back.ok) return;
+    expect(deepEqual(back.state, state)).toBe(true);
+  });
+
+  it("a write through an existing scalar, with sources, also round-trips via two steps", () => {
+    const state = baseState({ data: { notes: null }, provenance: {} });
+    const forward = applyPatch(
+      state,
+      { op: "updateData", path: "/notes/0", value: "x", sources: [ref] },
+      permissiveValidator,
+    );
+    expect(forward.ok).toBe(true);
+    if (!forward.ok) return;
+    expect(forward.inverse).toEqual([
+      { op: "updateData", path: "/notes/0", value: undefined, sources: null },
+      { op: "updateData", path: "/notes", value: null },
+    ]);
+
+    const back = applyBatch(forward.state, forward.inverse, permissiveValidator);
+    expect(back.ok).toBe(true);
+    if (!back.ok) return;
+    expect(deepEqual(back.state, state)).toBe(true);
+  });
+
+  it("an auto-vivifying write with NO sources stays a single-step inverse (unchanged from before this feature)", () => {
+    const state = baseState({ data: {}, provenance: {} });
+    const forward = applyPatch(
+      state,
+      { op: "updateData", path: "/cohorts/churned/count", value: 5 },
+      permissiveValidator,
+    );
+    expect(forward.ok).toBe(true);
+    if (!forward.ok) return;
+    expect(forward.inverse).toEqual([{ op: "updateData", path: "/cohorts", value: undefined }]);
+  });
+
+  it("participates correctly inside a larger batch's undo", () => {
+    const state = baseState({ data: {}, provenance: {} });
+    const patches: SurfacePatch[] = [
+      { op: "setMode", mode: "COMPARE" },
+      { op: "updateData", path: "/cohorts/churned/count", value: 5, sources: [ref] },
+      { op: "updateProps", id: "a", props: { title: "A2" } },
+    ];
+    const result = applyBatch(state, patches, permissiveValidator);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+
+    const undone = applyBatch(result.state, [...result.inverse].reverse(), permissiveValidator);
+    expect(undone.ok).toBe(true);
+    if (!undone.ok) return;
+    expect(deepEqual(undone.state, state)).toBe(true);
+  });
+});
+
 describe("setMode", () => {
   it("sets mode and inverts to the previous mode", () => {
     const state = baseState({ mode: "LOCATE" });
@@ -484,7 +676,7 @@ describe("setMode", () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.state.mode).toBe("COMPARE");
-    expect(result.inverse).toEqual({ op: "setMode", mode: "LOCATE" });
+    expect(result.inverse).toEqual([{ op: "setMode", mode: "LOCATE" }]);
   });
 });
 
