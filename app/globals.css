@@ -1,0 +1,6 @@
+@import "tailwindcss";
+
+/* Design tokens are agent C's (see Docs/03-design-tokens.md).
+   This file intentionally carries nothing but the Tailwind import until then —
+   the @theme block, both colour schemes and the explicit body background all
+   land with the primitives. */

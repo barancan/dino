@@ -134,7 +134,14 @@ packages write beneath it and must not create it themselves.
 **Produces:** everything below. Nothing else starts until this merges.
 
 Scaffold Next.js 16 / React 19 / TS strict / Tailwind v4 / Vitest, then write the
-contracts. **Zod schemas with inferred types, zero implementation logic.**
+contracts. Zero implementation logic.
+
+**The convention, settled during Wave 0:** *data* contracts get Zod schemas with inferred
+types; *behavioural* contracts stay TypeScript interfaces. Zod earns its place where data
+crosses a boundary and must be gated — model output, stored state, API payloads, patches.
+It cannot meaningfully validate a function table like `DataAdapter.fetch`, and pretending
+otherwise produces ceremony rather than safety. Zod remains the single source: derive with
+`z.infer`, never hand-maintain a parallel JSON Schema.
 
 ### `src/contracts/surface.ts`
 
@@ -474,8 +481,8 @@ export interface ActionResult { ok: boolean; detail: string; recordId?: string }
 Contracts import `z` from `zod` and `ReactNode` from `react`; nothing else.
 
 **Done when:** `npm run build` and `npm run typecheck` pass on a scaffold that imports
-every contract; every type has a Zod schema and an inferred type; `src/contracts/index.ts`
-re-exports everything; **no type referenced by any Wave 1–3 package is missing** (check
+every contract; every data type has a Zod schema and an inferred type;
+`src/contracts/index.ts` re-exports everything; **no type referenced by any Wave 1–3 package is missing** (check
 this against the agent sections before declaring done — a gap here blocks five agents); a
 `Docs/decisions/` entry is added if any contract deviates from this spec.
 
