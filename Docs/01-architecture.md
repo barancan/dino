@@ -341,6 +341,32 @@ LLM latency is a function of output length.
 The skeleton is rendered from **partial tool arguments** (`input-streaming` tool-part
 state), before any result exists. The frame appears while the data is still arriving.
 
+## What the MONITOR slice established
+
+Three things the slice discovered by building rather than by specification. Full account
+in [`composer-shell.md`](composer-shell.md).
+
+**The cold start needs no model at all.** "Precompute so open is instant" turned out to
+mean something stronger than caching: the shell builds the entire first-paint
+`SurfaceState` **deterministically** from the pack's `AttentionItem[]`, in an async Server
+Component. No Claude, no Jev, no HTTP round trip. The composer's job starts at turn two.
+
+That is better than the design asked for. The first thing a user sees is now not merely
+fast — it is **incapable of being wrong**, because no inference produced it. The attention
+rules are deterministic, so the riskiest screen in an ambient product has no model in its
+path.
+
+**Nobody owned the tree walk.** Something has to read `children` and `slot` and decide
+layout, and no contract assigned it: the surface engine has no React, and the primitives
+deliberately do not reference each other. It landed in `src/shell/SurfaceRenderer.tsx` by
+elimination. Written down because the next renderer — the exporter — must reuse it rather
+than write a second one that drifts.
+
+**Failure lives outside `ComposeOutcome`.** Route-layer failures (`not_configured`,
+`unsupported_mode`, `provider_unreachable`) are carried by a `ComposeFrame` wrapper rather
+than by widening the frozen contract. `ComposeOutcome` describes what the composer
+produced; it does not describe whether the request survived.
+
 ## Surface lifecycle
 
 Surfaces are **ephemeral by default**. Back and forward work within a session; nothing

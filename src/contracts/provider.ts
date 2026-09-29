@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { connectionIdSchema } from "./credentials";
 import type { ConnectionId } from "./credentials";
-import type { SurfaceState, SurfacePatch } from "./surface";
+import { sourceRefSchema } from "./surface";
+import type { SurfaceState, SurfacePatch, SourceRef } from "./surface";
 import type { IntentResult } from "./intent";
 import type { DataRecord } from "./pack";
 import type { PatchValidator } from "./component";
@@ -181,6 +182,24 @@ export interface ComposeInput {
  */
 export const composeOutcomeSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("patches"), patches: z.array(z.unknown()) }),
+  /**
+   * Rung one: an answer in prose, with no change to the canvas.
+   *
+   * Added after the MONITOR slice found this unexpressible. Principle 3 says most
+   * turns should stay on the bottom rung and that the hard problem is deciding
+   * NOT to generate an interface — but there was no variant for "just a
+   * sentence", so a `text`-gated turn resolved correctly and then did nothing.
+   * The ladder's most-used rung had no way to return its answer.
+   *
+   * Renders in the transcript rail, not the canvas. `sources` may be empty — an
+   * honest "I don't know" has nothing to cite — but the field is required so a
+   * prose answer that DOES make claims cannot omit them.
+   */
+  z.object({
+    kind: z.literal("prose"),
+    text: z.string(),
+    sources: z.array(sourceRefSchema),
+  }),
   z.object({
     kind: z.literal("synthesis_needed"),
     /** What the surface must express that the catalog cannot. */
@@ -193,6 +212,8 @@ export const composeOutcomeSchema = z.discriminatedUnion("kind", [
 
 export type ComposeOutcome =
   | { kind: "patches"; patches: SurfacePatch[] }
+  /** Rung one — prose in the rail, canvas untouched. See the schema above. */
+  | { kind: "prose"; text: string; sources: SourceRef[] }
   | {
       kind: "synthesis_needed";
       need: string;
