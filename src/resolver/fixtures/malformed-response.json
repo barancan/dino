@@ -1,0 +1,24 @@
+{
+  "model": "jev-1.13.0",
+  "answers": {
+    "mode": {
+      "type": "choice",
+      "choice": "INVESTIGATE",
+      "confidence": 0.82,
+      "probabilities": { "INVESTIGATE": 0.82 }
+    },
+    "continuity": {
+      "type": "choice",
+      "choice": "extend",
+      "confidence": 0.9,
+      "probabilities": { "extend": 0.9, "replace": 0.05, "beside": 0.05 }
+    },
+    "scope": {
+      "type": "choice",
+      "choice": "linear",
+      "confidence": 0.95,
+      "probabilities": { "linear": 0.95, "none": 0.05 }
+    }
+  },
+  "usage": { "input_tokens": 180, "output_tokens": 0 }
+}
