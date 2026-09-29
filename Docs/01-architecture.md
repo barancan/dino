@@ -286,6 +286,50 @@ LLM latency is a function of output length.
 The skeleton is rendered from **partial tool arguments** (`input-streaming` tool-part
 state), before any result exists. The frame appears while the data is still arriving.
 
+## Connections and configuration
+
+**Every connection is configured at runtime in the app, not through environment
+variables.** See [ADR 0005](decisions/0005-runtime-connections.md). The settings page
+covers Anthropic, OpenAI, Typesafe, Linear and the local document corpus. Env vars are
+optional bootstrap only — read once to seed an empty store, never again.
+
+```ts
+type ConnectionId = "anthropic" | "openai" | "typesafe" | "linear" | "docs";
+
+interface CredentialStore {
+  status(id): Promise<ConnectionStatus>;      // presence, masked hint, health — no secret
+  setSecret(id, secret): Promise<void>;
+  setSettings(id, settings): Promise<void>;
+  readSecret(id): Promise<string | null>;     // server-internal only
+  test(id): Promise<{ ok: boolean; detail: string }>;
+}
+```
+
+**Secrets are write-only through the API.** A read returns presence, a masked suffix and
+health — never a key. No route exists that could serve one, which is why the settings UI
+has no reveal affordance rather than a disabled one.
+
+Keys are stored server-side in a local file at `0600`, gitignored, **not encrypted**. A
+local POC that encrypts a file with the key sitting beside it is theatre; we would rather
+state the threat model than perform security. **This is a localhost-only posture and a
+hard boundary** — a shared file-backed store is wrong the moment the app serves more than
+one person.
+
+**Providers are a registry**, each with a **server-curated model allowlist**. The user
+picks a model; they never type an id. Two consequences for the composer:
+
+- It must work across the whole allowlist, which rules out forced tool choice (a 400 on
+  some current models) and hardcoded thinking configuration (the shape differs per model).
+- **Provider selection never changes by itself.** A configured provider that fails
+  surfaces that failure; it is not routed around. That is what keeps ADR 0005 consistent
+  with [ADR 0002](decisions/0002-jev-direct.md) — an explicit user choice is not a silent
+  fallback.
+
+The **document corpus is a connection too**, with no secret: its settings are a root plus
+an explicit folder allowlist. **Neither has a default.** Until the user picks folders,
+nothing is indexed — the target corpus is a personal vault, and the safe failure is
+indexing nothing.
+
 ## Invariants
 
 1. The deterministic core imports no React, no provider SDK, no storage client.
@@ -294,4 +338,7 @@ state), before any result exists. The frame appears while the data is still arri
 4. Citations resolve against a closed allowlist; unknown source ids are dropped.
 5. Model confidence can only ever suppress. It never promotes.
 6. Widgets propose; the user approves — for side effects and library growth alike.
-7. Failures degrade visibly. No silent fallbacks.
+7. Failures degrade visibly. No silent fallbacks, and never an automatic provider
+   switch.
+8. Secrets are write-only through every API. Nothing is indexed that the user did not
+   explicitly choose.

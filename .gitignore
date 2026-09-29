@@ -25,7 +25,9 @@ evals/*.local.json
 # synthesized components awaiting promotion (provisional, never committed)
 src/synthesis/provisional/
 
-# local corpus config — machine-specific folder allowlist
+# runtime connection store — API keys, corpus allowlist. NEVER commit.
+.dino/
+connections.json
 corpus.local.json
 
 # os / editor

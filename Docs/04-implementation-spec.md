@@ -29,66 +29,89 @@ interfaces, not on hard problems.
    Commit early, commit often, never force-push a shared branch.
 9. **If you finish early, do not expand scope.** Improve tests or write docs for what you
    built.
+10. **No secret ever reaches the browser, a log line, a test fixture, or a commit.**
 
 ## Dependency graph
 
 ```
   Wave 0 ── contracts (blocking)
      │
-     ├── A surface engine ─────┐
-     ├── B data adapters ──┐   │
-     ├── C primitives ─────┼───┼──┐
-     └── D intent resolver ┘   │  │
-                    │          │  │
-  Wave 2            ├──────────┴──┴── E composer
-                    ├───────────────── F app shell + ambient
-                    └───────────────── G eval harness
-                                          │
-  Wave 3                                  ├── H actions + approval
-                                          └── I synthesis + promotion  (needs H)
+     ├── A surface engine ────────┐
+     ├── B data adapters ─────┐   │
+     ├── C primitives ────────┼───┼──┐
+     ├── D intent resolver ───┤   │  │
+     └── E connections ───────┘   │  │
+                    │             │  │
+  Wave 2            ├─────────────┴──┴── F composer
+                    ├──────────────────── G app shell + ambient
+                    ├──────────────────── H eval harness
+                    └──────────────────── I settings UI        (needs C + E)
+                                              │
+  Wave 3                                      ├── J actions + approval
+                                              └── K synthesis + promotion  (needs J)
 ```
 
-**Critical path:** `contracts → A → E/F`. B, C, D and G parallelize off it.
+**Critical path:** `contracts → A → F/G`. B, C, D, E and H parallelize off it.
+
+Wave 1 is fully disjoint because every package that needs a credential consumes the
+`CredentialStore` **interface** from contracts and ships a fixture implementation. Only E
+implements it for real.
 
 ## Repo layout
 
 ```
 dino/
-├── app/                          # Next.js App Router
-│   ├── api/resolve/route.ts      # D
-│   ├── api/compose/route.ts      # E
-│   ├── api/packs/[pack]/route.ts # B
-│   ├── spec/page.tsx             # C — component spec page
-│   ├── layout.tsx  page.tsx      # F
+├── app/
+│   ├── api/resolve/route.ts        # D
+│   ├── api/compose/route.ts        # F
+│   ├── api/packs/[pack]/route.ts   # B
+│   ├── api/connections/**          # E
+│   ├── settings/page.tsx           # I
+│   ├── spec/page.tsx               # C — component spec page
+│   └── layout.tsx  page.tsx        # G
 ├── src/
-│   ├── contracts/                # Wave 0 — FROZEN
-│   ├── surface/                  # A
-│   ├── packs/{linear,docs}/      # B
-│   ├── ui/                       # C
-│   ├── resolver/                 # D
-│   ├── composer/                 # E
-│   ├── shell/                    # F
-│   ├── actions/                  # H
-│   └── synthesis/                # I
-├── evals/                        # G
+│   ├── contracts/                  # Wave 0 — FROZEN
+│   ├── surface/                    # A
+│   ├── packs/{linear,docs}/        # B
+│   ├── ui/                         # C
+│   ├── resolver/                   # D
+│   ├── connections/                # E
+│   ├── composer/                   # F
+│   ├── shell/                      # G
+│   ├── settings/                   # I
+│   ├── actions/                    # J
+│   └── synthesis/                  # K
+├── evals/                          # H
 └── Docs/
 ```
 
-## Environment
+## Configuration
+
+**Connections are configured in the app, not in the environment.** See
+[ADR 0005](decisions/0005-runtime-connections.md). The settings page is where the user
+sets up Anthropic, OpenAI, Typesafe, Linear and the local document corpus.
+
+Env vars are **optional bootstrap only** — read once at first start to seed an empty
+store, never read again. The store is authoritative.
 
 ```bash
-ANTHROPIC_API_KEY=       # composer
-TYPESAFE_API_KEY=        # resolver — server-side only, never NEXT_PUBLIC_*
-JEV_MODEL=jev-1.13.0     # pinned; never jev-latest
-LINEAR_API_KEY=          # pack B
-DOCS_ROOT=               # absolute path to the markdown corpus
-DOCS_ALLOWLIST=          # comma-separated subfolders — REQUIRED, no default
+# all optional; seeds the store on first run only
+ANTHROPIC_API_KEY=
+OPENAI_API_KEY=
+TYPESAFE_API_KEY=
+LINEAR_API_KEY=
+DOCS_ROOT=
+DOCS_ALLOWLIST=          # comma-separated subfolders
+
+DINO_STORE_PATH=         # default: ./.dino/connections.json (gitignored, chmod 0600)
 ```
 
-> **Security.** `TYPESAFE_API_KEY` and `ANTHROPIC_API_KEY` are server-only. The Typesafe
-> JS SDK exposes a flag literally named `dangerouslyAllowBrowser`; it stays false.
-> `DOCS_ALLOWLIST` has **no default and no fallback to the corpus root** — the target
-> vault contains personal material. An empty allowlist indexes nothing.
+> **Security, and it is not negotiable.** Secrets live server-side only. The settings API
+> is **write-only for secret values** — a read returns presence, a masked suffix and
+> health, never a key. No secret enters React state, a log line, a test fixture, or a
+> commit. The docs corpus has **no default root and no default allowlist**: until the user
+> picks folders, nothing is indexed. The target vault contains personal material and a
+> credentials file.
 
 ---
 
@@ -180,7 +203,7 @@ export interface IntentResult {
  *  fallback to another model. See ADR 0002. */
 export interface IntentFailure {
   failed: true;
-  reason: "rate_limited" | "timeout" | "invalid_response" | "network";
+  reason: "rate_limited" | "timeout" | "invalid_response" | "network" | "not_configured";
   latencyMs: number;
   detail?: string;
 }
@@ -195,6 +218,64 @@ export interface StateProjection {
   componentTypes: string[];      // types present, deduped
   activeScope: string | null;
   recentIntents: Mode[];         // labels only, max 3
+}
+```
+
+### `src/contracts/credentials.ts`
+
+```ts
+export type ConnectionId = "anthropic" | "openai" | "typesafe" | "linear" | "docs";
+
+/** What a read returns. Never contains a secret. */
+export interface ConnectionStatus {
+  id: ConnectionId;
+  configured: boolean;
+  maskedHint: string | null;      // "••••4f2a" — last 4 only, or null
+  health: "unknown" | "ok" | "failing";
+  lastCheckedAt: string | null;
+  lastError: string | null;
+  settings: Record<string, unknown>;   // non-secret config (model id, folders, ...)
+}
+
+/**
+ * Secrets are write-only through this interface. There is no `getSecret` on any
+ * API route — only server-side callers holding the store may read one.
+ */
+export interface CredentialStore {
+  status(id: ConnectionId): Promise<ConnectionStatus>;
+  statusAll(): Promise<ConnectionStatus[]>;
+  setSecret(id: ConnectionId, secret: string): Promise<void>;
+  clearSecret(id: ConnectionId): Promise<void>;
+  setSettings(id: ConnectionId, settings: Record<string, unknown>): Promise<void>;
+  /** Server-side only. Must never be reachable from a route handler response. */
+  readSecret(id: ConnectionId): Promise<string | null>;
+  test(id: ConnectionId): Promise<{ ok: boolean; detail: string }>;
+}
+```
+
+### `src/contracts/provider.ts`
+
+```ts
+export interface ModelOption {
+  id: string;                     // exact API model id — never constructed
+  label: string;
+  contextWindow: number;
+  notes?: string;
+}
+
+export interface ProviderSpec {
+  id: ConnectionId;
+  label: string;
+  /** Server-curated allowlist. The user picks; they never type a model id. */
+  models: ModelOption[];
+  defaultModel: string;
+  settingsSchema: z.ZodTypeAny;   // non-secret config for this provider
+  test(secret: string, settings: unknown): Promise<{ ok: boolean; detail: string }>;
+}
+
+export interface ComposerProvider {
+  id: ConnectionId;
+  composePatches(input: ComposeInput): AsyncIterable<SurfacePatch[]>;
 }
 ```
 
@@ -305,7 +386,7 @@ this spec.
 
 ---
 
-# Wave 1 — four agents in parallel
+# Wave 1 — five agents in parallel
 
 ## Agent A · Surface engine
 
@@ -339,12 +420,15 @@ the loop. Build it like a data structure library.
 - Batch atomicity: a batch with one invalid member leaves state byte-identical.
 
 **Done when:** ≥95% line coverage on the reducer, all property tests green over ≥1000
-generated cases, and a `README.md` in the package documenting the patch semantics.
+generated cases, and a `README.md` documenting the patch semantics.
 
 ## Agent B · Data adapters
 
 **Owns:** `src/packs/linear/**`, `src/packs/docs/**`, `app/api/packs/**`
 **Deps:** Linear SDK or `graphql-request`, `gray-matter`, `zod` · **No UI.**
+
+Credentials and the corpus configuration come from `CredentialStore` — **never from
+`process.env` directly.** Build against a fixture store; E supplies the real one.
 
 **Linear adapter** — real API, no mocks. Kinds: `issue`, `project`, `cycle`, `comment`.
 Map to `DataRecord` with a populated `source` carrying the real Linear URL. Support
@@ -354,22 +438,26 @@ pagination and rate limits; surface failures rather than returning empty arrays.
 
 **Docs adapter** — local markdown. Kinds: `document`.
 
-- **Read `DOCS_ALLOWLIST` and index only those subfolders.** No default, no fallback to
-  root, no "if empty, index everything". An empty allowlist indexes nothing. The target
-  corpus contains personal material and a credentials file.
+- **Read the root and folder allowlist from the store's `docs` settings.** No default
+  root, no default allowlist, no fallback to the corpus root, no "if empty, index
+  everything". An unconfigured or empty allowlist indexes **nothing**.
+- Reject a configured folder that escapes the root (`..`, symlink traversal). The
+  allowlist is a boundary, not a hint.
 - Parse frontmatter with `gray-matter`; extract title, headings, and `[[wikilinks]]`.
 - **Lexical retrieval, no vector DB** — BM25-style scoring over title, headings, body.
   ~200 documents does not warrant embeddings. Follow the predecessor POC's
   `src/domain/knowledge/retrieve.ts` shape.
 - Every returned record carries a `SourceRef` with a resolvable file path.
+- Expose `listFolders(root)` for the settings UI's folder picker — directory names only,
+  never file contents.
 
-**Tests:** Linear adapter against recorded fixtures (record once, commit the fixtures,
-never hit the network in CI). Docs adapter against a fixture corpus in the repo, plus an
-explicit test that **a folder outside the allowlist is never indexed** and that an empty
-allowlist yields zero records.
+**Tests:** Linear adapter against recorded fixtures (record once, commit, never hit the
+network in CI). Docs adapter against a fixture corpus, plus explicit tests that **a folder
+outside the allowlist is never indexed**, that an empty allowlist yields zero records, and
+that a traversal attempt is rejected.
 
-**Done when:** both adapters satisfy `DataAdapter`, fixtures are committed, the
-allowlist tests pass, and `Docs/packs.md` documents how to add a third pack.
+**Done when:** both adapters satisfy `DataAdapter`, fixtures are committed, the allowlist
+and traversal tests pass, and `Docs/packs.md` documents how to add a third pack.
 
 ## Agent C · Primitives and design tokens
 
@@ -406,12 +494,18 @@ Minimum catalog, mapped to modes:
 | `MetricTile` | MONITOR, INVESTIGATE |
 | `SourceTrace` | INVESTIGATE, SYNTHESIZE |
 | `DraftEditor` | DRAFT |
-| `ProposalCard` | all — the approval affordance (H wires behaviour; C builds the shell) |
+| `ProposalCard` | all — the approval affordance (J wires behaviour; C builds the shell) |
+
+Also build the **settings form primitives** agent I composes with — `SecretField`
+(write-only: shows a masked hint and a "replace" affordance, never a readable value),
+`ConnectionRow` (status dot, test action, last error), `FolderPicker` (multi-select tree),
+`ModelPicker` (select over an allowlist). These are ordinary Tier 1 primitives; I wires
+them.
 
 Each component declaring interactivity must also declare its `ManipulationSpec[]`,
 including `describe` (renders the manipulation as a sentence) and, where the patch is
 unambiguous, `fastPath` (applies patches directly, bypassing the resolver). **`fastPath`
-coverage is what keeps the p95 under 50ms for direct manipulation — treat it as a
+coverage is what keeps p95 under 50ms for direct manipulation — treat it as a
 requirement, not an optimization.**
 
 Write `description` fields **for the model, not for humans**: Jev selects over them, so
@@ -420,9 +514,9 @@ they must separate each component from its neighbours.
 **Spec page** at `/spec`: every primitive, every variant, both themes, side by side on one
 screen, rendered against fixtures. A token change must be visually diffable in one view.
 
-**Tests:** a props-schema test per component; an axe accessibility assertion per
-component; a keyboard-traversal test for every interactive one; a snapshot test of the
-spec page.
+**Tests:** a props-schema test per component; an axe assertion per component; a
+keyboard-traversal test for every interactive one; a snapshot test of the spec page; and a
+test that `SecretField` **cannot** render a secret value even when handed one.
 
 **Done when:** the catalog satisfies `ComponentCatalog`, `/spec` renders in both themes
 with no console errors, axe reports zero violations, and every interactive component has
@@ -437,24 +531,27 @@ at least one `fastPath` manipulation.
 **Requirements**
 
 1. **Server-side only.** `dangerouslyAllowBrowser` stays false. The route is the only
-   path to Jev.
-2. **Pin `JEV_MODEL`** (`jev-1.13.0`). Never `jev-latest` — aliases move and thresholds
-   are per-version.
+   path to Jev. The key comes from `CredentialStore.readSecret("typesafe")` — never
+   `process.env`, never a request body.
+2. **Pin the model version** from the connection's settings, defaulting to
+   `jev-1.13.0`. Never `jev-latest` — aliases move and thresholds are per-version.
 3. **One batched call, parallel questions:** `mode`, `rung`, `continuity`, `scope`, plus
    slot extraction. Do not serialize into multiple calls.
 4. **`buildProjection(event, state) → StateProjection`** — the compact projection. Cap it
    hard: component types deduped, at most 3 recent intent labels, no transcript, no full
-   surface dump. **Add a test asserting the serialized projection stays under a fixed
-   byte budget.** Context rot is a documented Jev failure mode.
-5. **No fallback.** On 429, timeout, or malformed response, return `IntentFailure`.
-   Do not retry into another model. Do not silently substitute a default intent.
+   surface dump. **Add a test asserting the serialized projection stays under a fixed byte
+   budget.** Context rot is a documented Jev failure mode.
+5. **No fallback.** On 429, timeout, malformed response, or an unconfigured connection,
+   return `IntentFailure`. Do not retry into another model. Do not silently substitute a
+   default intent.
 6. Record `latencyMs` and `modelVersion` on **every** call, success or failure, to a
-   structured log the eval harness can read.
+   structured log the eval harness can read. **Never log the projection text** — it
+   contains user content.
 7. **Treat `state` text as adversarial.** The returned intent is a suggestion to our
    router, never an authorization. Add a test asserting that an injected instruction in
    the utterance cannot produce an action proposal — only a mode.
 8. Expose thresholds as **configuration, not constants**, keyed by question. They are
-   derived empirically by G and re-derived on every model bump.
+   derived empirically by H and re-derived on every model bump.
 
 **Tests:** unit tests against recorded Jev responses (record once, commit); projection
 size budget test; every failure mode returns the correct `IntentFailure.reason`; the
@@ -464,41 +561,104 @@ injection test above. **No test may hit the live API in CI.**
 kinds, failures are typed and visible, and `Docs/resolver.md` documents the question map
 and how to re-tune thresholds.
 
+## Agent E · Connections and credential store
+
+**Owns:** `src/connections/**`, `app/api/connections/**`
+**Deps:** `zod` · **Read [`ADR 0005`](decisions/0005-runtime-connections.md) before starting.**
+
+**Requirements**
+
+1. **File-backed `CredentialStore`** at `DINO_STORE_PATH` (default `./.dino/connections.json`),
+   created with **`0600`** permissions, gitignored. Not encrypted — see the ADR for why we
+   are honest about that rather than performing security.
+2. **Env bootstrap runs once.** On first start with an empty store, seed from env vars.
+   Afterwards the store is authoritative and env is never read again. Record that the
+   bootstrap happened so it cannot silently re-apply.
+3. **Secrets are write-only through the API.** `GET /api/connections` returns
+   `ConnectionStatus[]` — presence, masked hint, health, non-secret settings. There is **no
+   route that returns a secret.** `readSecret` is server-internal only.
+4. **Provider registry**, not a hardcoded pair. Each provider is a `ProviderSpec` with a
+   **server-curated model allowlist**; adding a provider is a new spec object.
+
+   | Provider | Models in the allowlist |
+   |---|---|
+   | `anthropic` | `claude-opus-5` (default) · `claude-sonnet-5` · `claude-haiku-4-5` · `claude-fable-5-1` |
+   | `openai` | a small curated set, mirroring the same shape |
+   | `typesafe` | `jev-1.13.0` (pinned default) |
+
+   **Use these model id strings exactly. Never append a date suffix** and never construct
+   an id — a wrong id is a runtime 404 the user cannot debug from the UI.
+5. **`test(id)` per connection** — a cheap real call that proves reachability and auth.
+   Persist `health`, `lastCheckedAt`, `lastError`. This is how the user debugs a POC built
+   on a two-week-old API without reading a stack trace.
+6. **`docs` is a connection too**, with no secret: its settings are `{ root, allowlist[] }`.
+   Validate that every allowlisted folder exists and resolves inside the root. **No
+   defaults for either field.**
+7. Redact on the way out: a `lastError` derived from a provider response must never carry
+   a key. Write the redaction, and test it.
+
+**Tests:** round-trip through the store; **a test asserting no API route response contains
+a secret, for every route and every connection**; file permissions are `0600`; bootstrap
+runs once and not twice; `docs` path traversal is rejected; error redaction strips a
+key-shaped string.
+
+**Done when:** `CredentialStore` is fully implemented, every connection has a working
+`test()`, the no-secret-escapes test suite passes, and `Docs/connections.md` documents how
+to add a provider.
+
 ---
 
-# Wave 2 — three agents
+# Wave 2 — four agents
 
-## Agent E · Surface composer
+## Agent F · Surface composer
 
-**Owns:** `src/composer/**`, `app/api/compose/route.ts` · **Depends on A, C**
-**Deps:** `ai`, `@ai-sdk/anthropic`, `zod`
+**Owns:** `src/composer/**`, `app/api/compose/route.ts` · **Depends on A, C, E**
+**Deps:** `ai`, `@ai-sdk/anthropic`, `@ai-sdk/openai`, `zod`
 
-1. **Claude with strict tool use and structured outputs.** Tools emit `SurfacePatch[]`,
-   never prose-describing-a-layout. Grammar-constrained decoding means schema-violating
-   props are unemittable — do not add a retry loop for something that cannot happen; do
-   add a Zod gate for what can.
-2. **Tier 1 first, always.** Component selection is a **Jev `Choice` over the catalog**
-   via D's resolver — retrieval before generation, without exception.
-3. **Tier 2 next:** configure and compose existing primitives. The composer's job is
+1. **Provider and model come from the store**, via `ComposerProvider` — the user's choice
+   in settings, resolved per request. If the configured provider is unreachable, **fail
+   visibly. Never switch provider automatically** (ADR 0002 and ADR 0005).
+2. **Tools emit `SurfacePatch[]`**, never prose describing a layout.
+3. **The composer must work across the whole model allowlist.** This constrains it:
+   - **Do not force tool choice.** `tool_choice: "any"` / `{type:"tool"}` returns a 400 on
+     `claude-fable-5-1`. Use `tool_choice: "auto"` plus an explicit instruction naming the
+     tool, and `strict: true` on the tool definition to keep arguments schema-valid.
+   - `strict: true` is a **top-level field on the tool definition**, not on `tool_choice`,
+     and requires `additionalProperties: false` with every property in `required`.
+   - Structured outputs use **`output_config: { format: ... }`**. The old `output_format`
+     parameter is deprecated.
+   - **Thinking config differs by model.** Current models take
+     `thinking: { type: "adaptive" }`; `claude-haiku-4-5` still takes
+     `budget_tokens`. Resolve this per model from the provider spec — do not hardcode one
+     shape.
+   - Depth is `output_config: { effort: ... }`, **inside `output_config`**, not top-level.
+   - **Stream.** Long compositions hit HTTP timeouts otherwise.
+   - **No assistant prefill** — removed on current models, returns 400.
+4. **Tier 1 first, always.** Component selection is a **Jev `Choice` over the catalog** via
+   D's resolver — retrieval before generation, without exception.
+5. **Tier 2 next:** configure and compose existing primitives. The composer's job is
    arrangement and prop-filling, not invention.
-4. **Tier 3 is out of scope for this package.** On a genuine miss, return a typed
-   `SynthesisNeeded` result. Agent I consumes it later.
-5. **Continuity is honoured.** `extend` emits patches against the existing surface;
+6. **Tier 3 is out of scope for this package.** On a genuine miss, return a typed
+   `SynthesisNeeded` result. Agent K consumes it later.
+7. **Continuity is honoured.** `extend` emits patches against the existing surface;
    `replace` tears down and rebuilds; `beside` opens a second surface. **`extend` is the
-   default and the common case** — a composer that regenerates on every turn has failed
-   its primary requirement (ADR 0003).
-6. **Stream the skeleton from partial arguments** (`input-streaming` tool-part state)
+   default and the common case** — a composer that regenerates every turn has failed its
+   primary requirement (ADR 0003).
+8. **Stream the skeleton from partial arguments** (`input-streaming` tool-part state)
    before results exist. First skeleton under 1.5s.
-7. Every rendered value carries provenance. A value with no `SourceRef` is a bug.
+9. Every rendered value carries provenance. A value with no `SourceRef` is a bug.
 
-**Tests:** given a fixed `IntentResult` + `SurfaceState`, assert emitted patches;
-**assert that `extend` never emits `removeComponent` for components unrelated to the
-request**; schema-gate rejection tests; a latency test against a recorded stream.
+**Tests:** given a fixed `IntentResult` + `SurfaceState`, assert emitted patches; **assert
+that `extend` never emits `removeComponent` for components unrelated to the request**;
+schema-gate rejection tests; a latency test against a recorded stream; **a test per
+allowlisted model asserting the request shape it receives is valid for that model** (no
+forced tool choice, correct thinking shape).
 
 **Done when:** `POST /api/compose` streams patches for all six modes against fixtures,
-and a multi-turn fixture test shows turn five still carrying a constraint set in turn one.
+works on at least two providers, and a multi-turn fixture test shows turn five still
+carrying a constraint set in turn one.
 
-## Agent F · App shell and ambient cold start
+## Agent G · App shell and ambient cold start
 
 **Owns:** `app/layout.tsx`, `app/page.tsx`, `src/shell/**` · **Depends on A, C**
 **Deps:** `ai` (`useChat`), `react`
@@ -508,37 +668,42 @@ and a multi-turn fixture test shows turn five still carrying a constraint set in
 2. **Ambient cold start.** The app opens on a composed `MONITOR` surface — never a blank
    box, never an empty text field as the primary affordance. **Precompute on data change
    and cache**, so open is instant; do not generate on page load.
-3. **Manipulation → intent.** Click handlers emit `InputEvent { kind: "manipulation" }`.
+3. **First-run state.** With no connections configured, the cold start is a legible
+   onboarding surface pointing at `/settings` — **not** an error, and not a blank canvas.
+   This is the first thing anyone sees; treat it as a designed screen.
+4. **Manipulation → intent.** Click handlers emit `InputEvent { kind: "manipulation" }`.
    If the component's `ManipulationSpec.fastPath` returns patches, **apply them directly
    and do not call the resolver.** Otherwise `describe()` it into a sentence and resolve.
    This is the single most important wiring in the package.
-4. **Render the confidence gate:** high → take the canvas; medium → offer it, do not
-   impose; low → stay on rung one in text; strong runner-up (>0.25) → render the
-   alternate as a visible affordance.
-5. **Degraded state is designed, not an error boundary.** `IntentFailure` produces a real,
-   legible state that drops to rung one.
-6. **Escape hatch on every screen**, one keystroke to raw text.
-7. Motion per the design doc: word-by-word streaming, press/release asymmetry, progress
+5. **Render the confidence gate:** high → take the canvas; medium → offer it, do not
+   impose; low → stay on rung one in text; strong runner-up (>0.25) → render the alternate
+   as a visible affordance.
+6. **Degraded state is designed, not an error boundary.** `IntentFailure` produces a real,
+   legible state that drops to rung one — including `not_configured`, which points at
+   settings.
+7. **Escape hatch on every screen**, one keystroke to raw text.
+8. Motion per the design doc: word-by-word streaming, press/release asymmetry, progress
    inside the affordance that was touched.
 
 **Tests:** fast-path manipulations never call `/api/resolve` (assert on the spy); each
-confidence band renders its correct treatment; `IntentFailure` renders the degraded state;
-keyboard-only traversal of the whole shell.
+confidence band renders its correct treatment; every `IntentFailure.reason` renders its
+state; first-run with an empty store renders onboarding; keyboard-only traversal of the
+whole shell.
 
 **Done when:** the app boots to a composed ambient surface, a click patches the canvas
 without a network round trip, and the canvas visibly amends rather than rebuilds across
 five turns.
 
-## Agent G · Eval harness
+## Agent H · Eval harness
 
 **Owns:** `evals/**` · **Depends on A, B, D** · **Deps:** `vitest`, `playwright`
 
 **Report episode completion, not turn pass rate. That distinction is the thesis.**
 
 1. **Confidence-vs-accuracy curve.** Build a labeled corpus of 200–500 utterances and
-   manipulation events drawn from the **real** Linear and docs data, label gold modes,
-   run them through D, and **plot confidence against accuracy.** Output the curve, not a
-   single number — the gate is the product. Recommend thresholds from it. Track the
+   manipulation events drawn from the **real** Linear and docs data, label gold modes, run
+   them through D, and **plot confidence against accuracy.** Output the curve, not a single
+   number — the gate is the product. Recommend thresholds from it. Track the
    `INVESTIGATE`/`COMPARE` confusion pair specifically.
 2. **Multi-turn episodes.** ~20 five-turn PM scenarios over the real corpus, run in a
    browser against the DOM. **Assert the surface still answers the turn-five question.**
@@ -547,24 +712,61 @@ five turns.
    first skeleton <1.5s · full surface <4s.
 4. **Component tiering:** record the T1/T2/T3 split per session. Synthesis rate is the
    long-run health metric and should trend toward zero.
-5. **Grounding:** every rendered value traces to a `SourceRef`. A value with no
-   provenance fails.
+5. **Grounding:** every rendered value traces to a `SourceRef`. A value with no provenance
+   fails.
 6. **Resolver degradation:** force 429 and timeout; assert visible degradation, never a
    hang and never a silent default.
-7. **Accessibility:** automated axe per mode, **plus a documented manual screen-reader
+7. **Cross-model comparison:** run the composer suite against each allowlisted model and
+   report quality and cost side by side. Comparing composers is a thing this POC exists to
+   learn from — make it one command.
+8. **Accessibility:** automated axe per mode, **plus a documented manual screen-reader
    traversal checklist** — automated audits are known to pass pages that fail real users.
 
 **Done when:** `npm run eval` produces a report with the confidence curve, per-turn and
-per-episode rates, the latency table and the tier split; and `evals/README.md` explains
-how to add a scenario.
+per-episode rates, the latency table, the tier split and the model comparison; and
+`evals/README.md` explains how to add a scenario.
+
+## Agent I · Settings UI
+
+**Owns:** `app/settings/page.tsx`, `src/settings/**` · **Depends on C, E**
+**Deps:** `react`, `zod` · **Read [`ADR 0005`](decisions/0005-runtime-connections.md).**
+
+The page the user configures the product from. It composes C's primitives over E's API and
+**contains no credential logic of its own.**
+
+1. **One row per connection** — Anthropic, OpenAI, Typesafe, Linear, Docs — each showing
+   status, a masked hint, last check time and last error.
+2. **Secret fields are write-only.** A configured secret renders as `••••4f2a` with a
+   "Replace" action. There is no reveal affordance, because there is no API that could
+   serve one. Never hold a secret in React state longer than the submit that sends it.
+3. **"Test connection" per row**, with a visible result. This is the primary debugging
+   affordance of the whole POC.
+4. **Model pickers are selects over the allowlist.** The user never types a model id.
+   Show context window and relative cost so the choice is informed.
+5. **Docs connection gets a folder picker** over `listFolders(root)`. Nothing is indexed
+   until folders are explicitly chosen. **Show plainly what will and will not be indexed** —
+   this is the guard against indexing a personal vault, and it should read like a guard,
+   not like a form field.
+6. **Threshold controls** for the confidence gate (high/medium/low bands), seeded from H's
+   recommendations. Power-user surface; label it as experimental and show the current
+   model version the thresholds were tuned against.
+7. Accessible: labelled inputs, error text tied to fields, keyboard-complete, no
+   colour-only status.
+
+**Tests:** no secret is ever rendered, even when the API is stubbed to return one
+(regression test for the mistake this design prevents); test-connection states render;
+folder picker cannot select outside the root; keyboard-only completion of the whole page.
+
+**Done when:** a user with an empty store can configure every connection, test each one,
+choose folders and a model, and reach a working ambient surface without editing a file.
 
 ---
 
 # Wave 3 — sequential
 
-## Agent H · Actions and approval
+## Agent J · Actions and approval
 
-**Owns:** `src/actions/**` · **Depends on E, F**
+**Owns:** `src/actions/**` · **Depends on F, G**
 
 Implement intent-bubbling end to end. **Widgets propose; they never mutate.** A
 `ProposalCard` shows `ActionSpec.summarize(params)` — exactly what will happen, in plain
@@ -574,29 +776,28 @@ recorded, not discarded; they are signal.
 **Test the invariant directly:** no path from an `InputEvent` to `execute()` exists that
 does not pass through an approval. Write the test that tries to find one.
 
-## Agent I · Tier 3 synthesis and promotion
+## Agent K · Tier 3 synthesis and promotion
 
-**Owns:** `src/synthesis/**` · **Depends on H** · **Read [`ADR 0004`](decisions/0004-three-tier-components.md).**
+**Owns:** `src/synthesis/**` · **Depends on J** · **Read [`ADR 0004`](decisions/0004-three-tier-components.md).**
 
-Built last, on H's consent mechanism, so the exception is earned by observed misses
-rather than assumed.
+Built last, on J's consent mechanism, so the exception is earned by observed misses rather
+than assumed.
 
-1. Triggered **only** by E's `SynthesisNeeded` — that is, low Tier 1 match confidence
-   with no strong runner-up. Never by a guess.
+1. Triggered **only** by F's `SynthesisNeeded` — that is, low Tier 1 match confidence with
+   no strong runner-up. Never by a guess.
 2. The generated component **may only import Tier 1 primitives.** Enforce with a static
    import check **before render**. This is what carries accessibility and theming through
    generated code.
 3. It must declare a name and a Zod props schema, like any library citizen.
 4. It runs **sandboxed and marked `provisional`** until reviewed.
-5. **Promotion is an approval**, reusing H's mechanism. On approval it becomes Tier 1 and
+5. **Promotion is an approval**, reusing J's mechanism. On approval it becomes Tier 1 and
    is available to every future turn.
 6. Provisional components are **never committed** — `.gitignore` already excludes
    `src/synthesis/provisional/`.
 
-**Tests, and these must fail closed:** a component importing anything outside the
-primitive set is rejected before render; a provisional component cannot escape the
-sandbox without approval; a promoted component is indistinguishable from a hand-authored
-Tier 1 entry.
+**Tests, and these must fail closed:** a component importing anything outside the primitive
+set is rejected before render; a provisional component cannot escape the sandbox without
+approval; a promoted component is indistinguishable from a hand-authored Tier 1 entry.
 
 ---
 
@@ -610,6 +811,7 @@ A package is done when **all** of these hold:
 - [ ] No new dependency was added without being raised
 - [ ] No `any`; every `@ts-expect-error` names its reason
 - [ ] Fixtures are committed; **no test hits a live API in CI**
+- [ ] **No secret appears in a response, a log, a fixture or a commit**
 - [ ] A `README.md` in the package explains its contract to the next agent
 - [ ] Any deviation from this spec is recorded as an ADR in `Docs/decisions/`
 
@@ -621,4 +823,7 @@ A package is done when **all** of these hold:
 4. Citations resolve against a closed allowlist; unknown source ids are dropped.
 5. Model confidence can only suppress. It never promotes.
 6. Widgets propose; the user approves — side effects and library growth alike.
-7. **Failures degrade visibly. No silent fallbacks.**
+7. **Failures degrade visibly. No silent fallbacks, and never an automatic provider
+   switch.**
+8. **Secrets are write-only through every API. Nothing indexes what the user did not
+   explicitly choose.**

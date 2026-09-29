@@ -213,7 +213,11 @@ enforced by structure rather than convention.
   in the demo.
 - **No direct writes.** Nothing the model proposes takes effect without explicit consent.
 - **No silent fallbacks.** When a dependency fails, the product degrades visibly rather
-  than papering over it. We would rather see the failure than hide it.
+  than papering over it. We would rather see the failure than hide it — and the system
+  never switches provider on its own.
+- **No reading a secret back out, and no indexing by default.** Credentials are
+  write-only through every API; the document corpus has no default root and no default
+  folder allowlist. The safe failure is indexing nothing.
 
 ## Success criteria
 

@@ -40,3 +40,21 @@ Pre-implementation. Documentation complete; Wave 0 (shared contracts) not yet st
 A PM/knowledge workspace over **real** data — the Linear API and a local markdown
 corpus. No faked integrations. The demo exists to prove the framework primitives are
 real; the framework is the deliverable.
+
+## Configuration
+
+Connections are set up **in the app**, on the settings page — Anthropic, OpenAI,
+Typesafe, Linear, and the local document corpus. Environment variables are optional
+bootstrap only, read once to seed an empty store.
+
+Two rules the implementation holds to:
+
+- **Secrets are write-only through every API.** A read returns presence, a masked suffix
+  and health — never a key. There is no reveal affordance because there is no endpoint
+  that could serve one.
+- **Nothing is indexed that you did not explicitly choose.** The document corpus has no
+  default root and no default folder allowlist. Until you pick folders, it indexes
+  nothing.
+
+See [ADR 0005](Docs/decisions/0005-runtime-connections.md) for the threat model,
+including the hard localhost-only boundary.
