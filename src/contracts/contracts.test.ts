@@ -9,6 +9,7 @@ import {
   attentionItemSchema,
   exportManifestSchema,
   interactionStateSchema,
+  inputEventSchema,
   ANTHROPIC_MODELS,
   ANTHROPIC_DEFAULT_MODEL,
   JEV_DEFAULT_MODEL,
@@ -92,6 +93,29 @@ describe("intent", () => {
 
   it("pins a model version on every result", () => {
     expect(() => intentResultSchema.parse({ ...ok, modelVersion: undefined })).toThrow();
+  });
+});
+
+describe("input events", () => {
+  it("carries the rendered sentence on a manipulation, because a click is a sentence", () => {
+    const e = inputEventSchema.parse({
+      kind: "manipulation",
+      componentId: "cohort-split",
+      action: "filter",
+      payload: { window: 60 },
+      description: "Filtered to 7 accounts that churned within 60 days",
+      at: "2026-09-29T00:00:00Z",
+    });
+    expect(e.kind === "manipulation" && e.description).toContain("churned");
+  });
+
+  it("stays valid without one, so the resolver works before a catalog exists", () => {
+    expect(() =>
+      inputEventSchema.parse({
+        kind: "manipulation", componentId: "c", action: "sort",
+        payload: {}, at: "2026-09-29T00:00:00Z",
+      }),
+    ).not.toThrow();
   });
 });
 

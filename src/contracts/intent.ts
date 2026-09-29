@@ -16,6 +16,19 @@ export const inputEventSchema = z.discriminatedUnion("kind", [
     componentId: z.string(),
     action: z.string(),
     payload: z.record(z.string(), z.unknown()),
+    /**
+     * The manipulation rendered as a sentence by ManipulationSpec.describe().
+     *
+     * The SHELL populates this, because the shell owns the component catalog and
+     * the resolver does not. Without it the resolver can only produce a generic
+     * "user performed X on Y" string, which is a far weaker classification signal
+     * than "filtered to 7 accounts that churned within 60 days" — and a weaker
+     * expression of the claim that a click is a sentence.
+     *
+     * Optional so the resolver stays usable without a catalog; agent G must
+     * always set it.
+     */
+    description: z.string().optional(),
     at: z.string(),
   }),
   z.object({
@@ -100,8 +113,8 @@ export const isIntentFailure = (o: ResolveOutcome): o is IntentFailure =>
  * content unrelated to the decision. Agent D enforces a byte budget on this.
  */
 export const stateProjectionSchema = z.object({
-  /** The utterance, or the manipulation rendered as a sentence via
-   *  ManipulationSpec.describe(). */
+  /** The utterance, or InputEvent.description for a manipulation — falling back
+   *  to a generic rendering only when the shell did not supply one. */
   event: z.string(),
   surfaceMode: modeSchema.nullable(),
   /** Deduped. */
