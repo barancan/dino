@@ -1,6 +1,330 @@
 @import "tailwindcss";
 
-/* Design tokens are agent C's (see Docs/03-design-tokens.md).
-   This file intentionally carries nothing but the Tailwind import until then —
-   the @theme block, both colour schemes and the explicit body background all
-   land with the primitives. */
+/*
+ * dino design tokens — agent C.
+ * Source of truth: Docs/03-design-tokens.md.
+ *
+ * Theming: Tailwind v4 generates utilities (bg-background, text-content-primary,
+ * …) that read `var(--color-*)` at paint time, so re-declaring a variable under a
+ * theme scope repaints every utility that uses it — no class regeneration needed.
+ *
+ * Both themes are authored explicitly, never derived. Two scopes carry the dark
+ * values: `prefers-color-scheme: dark` for the OS default, and `[data-theme="dark"]`
+ * for an explicit toggle (what the /spec page uses to render both themes on one
+ * screen regardless of OS setting). The media query is guarded by
+ * `:not([data-theme="light"])` so an explicit light stamp always wins over OS dark.
+ */
+
+@theme {
+  /* ---- canvas + ink ---- */
+  --color-background: #ffffff;
+  --color-content-primary: #1f1f1f;
+  --color-content-secondary: #4a4a4a;
+  --color-content-tertiary: #555555;
+
+  /* ---- surfaces + edges ---- */
+  --color-surface-secondary: #f5f5f5;
+  --color-border: #e5e5e5;
+  --color-border-subtle: #00000012;
+
+  /* ---- warm room: the transcript rail ---- */
+  --color-rail-surface: #f5f4f0;
+  --color-rail-ink: #2c2a26;
+  --color-rail-watermark: #ebe9e1;
+
+  /* ---- accent set: reserved exclusively for generated content, never chrome ---- */
+  --color-accent-blue: #3080ff;
+  --color-accent-green: #00c758;
+  --color-accent-orange: #fe6e00;
+  --color-accent-red: #e40014;
+  --color-accent-pink: #f6339a;
+  --color-accent-purple: #ac4bff;
+  --color-accent-cyan: #00b7d7;
+  --color-accent-amber: #ffd236;
+
+  /*
+   * ---- data-visualization system ----
+   * Derived per the `dataviz` skill (not improvised): the accent hues above seed
+   * eight categorical slots, each re-stepped into the OKLCH lightness/chroma band
+   * for its mode, then ordered by exhaustive search over all 8! permutations to
+   * maximize the worst adjacent CVD separation, gated on the normal-vision floor
+   * (Delta E >= 15) in BOTH modes simultaneously with a single shared order.
+   * Full validator output is recorded in src/ui/dataviz/palette.ts.
+   *
+   * Fixed order: green, purple, cyan, orange, blue, red, pink, amber.
+   * The first three slots (green, purple, cyan) additionally pass the harder
+   * all-pairs CVD check in both modes — that is the series cap for scatter,
+   * bubble and small-multiples forms; the other five are adjacent-safe only
+   * (bars, stacks, lines).
+   */
+  --color-viz-series-1: #00a146; /* green  */
+  --color-viz-series-2: #9910f0; /* purple */
+  --color-viz-series-3: #0296b0; /* cyan   */
+  --color-viz-series-4: #d65c05; /* orange */
+  --color-viz-series-5: #036fff; /* blue   */
+  --color-viz-series-6: #d50213; /* red    */
+  --color-viz-series-7: #ed0490; /* pink   */
+  --color-viz-series-8: #c6a007; /* amber  */
+
+  /* Sequential (magnitude): one hue, light -> dark. Default is blue. */
+  --color-viz-sequential-100: #dce9fd;
+  --color-viz-sequential-300: #98bffe;
+  --color-viz-sequential-500: #3881f6;
+  --color-viz-sequential-600: #0059d2;
+  --color-viz-sequential-700: #00369f;
+
+  /* Diverging (polarity): blue (positive) <-> red (negative), gray midpoint. */
+  --color-viz-diverging-pos-300: #98bffe;
+  --color-viz-diverging-pos-500: #3881f6;
+  --color-viz-diverging-pos-700: #00369f;
+  --color-viz-diverging-neg-300: #f9aea4;
+  --color-viz-diverging-neg-500: #d8000c;
+  --color-viz-diverging-neg-700: #820000;
+  --color-viz-diverging-mid: #e5e5e5; /* = --color-border in light */
+
+  /* Status (fixed scale — never themed as "series N"; always icon + label). */
+  --color-viz-status-good: #008130;
+  --color-viz-status-warning: #dfa300;
+  --color-viz-status-serious: #dd5400;
+  --color-viz-status-critical: #bb061e;
+
+  /* Chart chrome, distinct from the app's own chrome tokens so a chart's axis
+     and gridlines stay legible even where they sit at a different opacity. */
+  --color-viz-gridline: #e1e0d9;
+  --color-viz-axis: #c3c2b7;
+
+  /* ---- typography ---- */
+  --font-sans:
+    "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+
+  /* ---- shape ---- */
+  --radius-pill: 99px;
+  --radius-card: 16px;
+  --radius-card-sm: 8px;
+  --radius-edge: 48px;
+
+  /* ---- elevation (see globals.css utility below — box-shadow is not a token) ---- */
+
+  /* ---- motion ---- */
+  --ease-press-release: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ease-default: cubic-bezier(0.4, 0, 0.2, 1);
+  --ease-disclosure: cubic-bezier(0.22, 1, 0.36, 1);
+  --duration-default: 150ms;
+  --duration-physical: 300ms;
+
+  /* ---- layout ---- */
+  --spacing-unit: 0.25rem;
+  --container-content: 1000px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --color-background: #0a0a0a;
+    --color-content-primary: #ededed;
+    --color-content-secondary: #949494;
+    --color-content-tertiary: #c7c7c7;
+
+    --color-surface-secondary: #141414;
+    --color-border: #262626;
+    --color-border-subtle: #ffffff1a;
+
+    --color-rail-surface: #17140f;
+    --color-rail-ink: #e8e4da;
+    --color-rail-watermark: #232019;
+
+    --color-viz-series-1: #07a84a;
+    --color-viz-series-2: #ab48fe;
+    --color-viz-series-3: #0c9cb8;
+    --color-viz-series-4: #df6004;
+    --color-viz-series-5: #3d87fe;
+    --color-viz-series-6: #ef0317;
+    --color-viz-series-7: #ff1b9c;
+    --color-viz-series-8: #b08e05;
+
+    --color-viz-sequential-100: #0c1a31;
+    --color-viz-sequential-300: #093d8b;
+    --color-viz-sequential-500: #1969e3;
+    --color-viz-sequential-600: #4b94ff;
+    --color-viz-sequential-700: #87beff;
+
+    --color-viz-diverging-pos-300: #093d8b;
+    --color-viz-diverging-pos-500: #1969e3;
+    --color-viz-diverging-pos-700: #87beff;
+    --color-viz-diverging-neg-300: #8a050b;
+    --color-viz-diverging-neg-500: #e60011;
+    --color-viz-diverging-neg-700: #ff8779;
+    --color-viz-diverging-mid: #262626; /* = --color-border in dark */
+
+    --color-viz-status-good: #20a04e;
+    --color-viz-status-warning: #d59900;
+    --color-viz-status-serious: #ec6100;
+    --color-viz-status-critical: #de3b3d;
+
+    --color-viz-gridline: #2c2c2a;
+    --color-viz-axis: #383835;
+  }
+}
+
+/*
+ * Explicit theme scopes — unrestricted to :root so a THEME CAN BE NESTED
+ * (the /spec page renders both themes side by side on one screen, each in its
+ * own scoped section, regardless of the OS preference). `[data-theme="light"]`
+ * re-declares the same values as the top-level @theme defaults so a light
+ * section nested under an OS-dark document still resolves to light.
+ */
+[data-theme="light"] {
+  --color-background: #ffffff;
+  --color-content-primary: #1f1f1f;
+  --color-content-secondary: #4a4a4a;
+  --color-content-tertiary: #555555;
+
+  --color-surface-secondary: #f5f5f5;
+  --color-border: #e5e5e5;
+  --color-border-subtle: #00000012;
+
+  --color-rail-surface: #f5f4f0;
+  --color-rail-ink: #2c2a26;
+  --color-rail-watermark: #ebe9e1;
+
+  --color-viz-series-1: #00a146;
+  --color-viz-series-2: #9910f0;
+  --color-viz-series-3: #0296b0;
+  --color-viz-series-4: #d65c05;
+  --color-viz-series-5: #036fff;
+  --color-viz-series-6: #d50213;
+  --color-viz-series-7: #ed0490;
+  --color-viz-series-8: #c6a007;
+
+  --color-viz-sequential-100: #dce9fd;
+  --color-viz-sequential-300: #98bffe;
+  --color-viz-sequential-500: #3881f6;
+  --color-viz-sequential-600: #0059d2;
+  --color-viz-sequential-700: #00369f;
+
+  --color-viz-diverging-pos-300: #98bffe;
+  --color-viz-diverging-pos-500: #3881f6;
+  --color-viz-diverging-pos-700: #00369f;
+  --color-viz-diverging-neg-300: #f9aea4;
+  --color-viz-diverging-neg-500: #d8000c;
+  --color-viz-diverging-neg-700: #820000;
+  --color-viz-diverging-mid: #e5e5e5;
+
+  --color-viz-status-good: #008130;
+  --color-viz-status-warning: #dfa300;
+  --color-viz-status-serious: #dd5400;
+  --color-viz-status-critical: #bb061e;
+
+  --color-viz-gridline: #e1e0d9;
+  --color-viz-axis: #c3c2b7;
+}
+
+[data-theme="dark"] {
+  --color-background: #0a0a0a;
+  --color-content-primary: #ededed;
+  --color-content-secondary: #949494;
+  --color-content-tertiary: #c7c7c7;
+
+  --color-surface-secondary: #141414;
+  --color-border: #262626;
+  --color-border-subtle: #ffffff1a;
+
+  --color-rail-surface: #17140f;
+  --color-rail-ink: #e8e4da;
+  --color-rail-watermark: #232019;
+
+  --color-viz-series-1: #07a84a;
+  --color-viz-series-2: #ab48fe;
+  --color-viz-series-3: #0c9cb8;
+  --color-viz-series-4: #df6004;
+  --color-viz-series-5: #3d87fe;
+  --color-viz-series-6: #ef0317;
+  --color-viz-series-7: #ff1b9c;
+  --color-viz-series-8: #b08e05;
+
+  --color-viz-sequential-100: #0c1a31;
+  --color-viz-sequential-300: #093d8b;
+  --color-viz-sequential-500: #1969e3;
+  --color-viz-sequential-600: #4b94ff;
+  --color-viz-sequential-700: #87beff;
+
+  --color-viz-diverging-pos-300: #093d8b;
+  --color-viz-diverging-pos-500: #1969e3;
+  --color-viz-diverging-pos-700: #87beff;
+  --color-viz-diverging-neg-300: #8a050b;
+  --color-viz-diverging-neg-500: #e60011;
+  --color-viz-diverging-neg-700: #ff8779;
+  --color-viz-diverging-mid: #262626;
+
+  --color-viz-status-good: #20a04e;
+  --color-viz-status-warning: #d59900;
+  --color-viz-status-serious: #ec6100;
+  --color-viz-status-critical: #de3b3d;
+
+  --color-viz-gridline: #2c2c2a;
+  --color-viz-axis: #383835;
+}
+
+body,
+[data-theme] {
+  /* Never inherited — every surface (including a nested theme scope, like the
+     /spec page's side-by-side panels) gets an explicit background. */
+  background: var(--color-background);
+  color: var(--color-content-primary);
+}
+
+body {
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  font-smooth: always;
+  font-synthesis: none;
+}
+
+/* One ink, one dilution — body text is a mix, not a second grey. */
+.text-body-ink {
+  color: color-mix(in oklab, var(--color-content-primary) 90%, transparent);
+}
+
+/* Graduated three-layer elevation, 5-6% alpha — never one blurry shadow. */
+.dino-elevated {
+  box-shadow:
+    0 12px 16px #0000000d,
+    0 6px 8px #0000000f,
+    0 1px 1.5px #0000000f;
+}
+
+/* Floating glass surfaces. */
+.dino-glass {
+  background: rgb(255 255 255 / 0.85);
+  backdrop-filter: blur(12px);
+}
+@supports (backdrop-filter: blur(0)) {
+  .dino-glass {
+    background: rgb(255 255 255 / 0.75);
+  }
+}
+
+/* Press instantly, release with an overshoot spring. */
+.dino-press {
+  transition: transform var(--duration-physical) var(--ease-press-release);
+}
+.dino-press:active {
+  transform: scale(0.95);
+  transition-duration: 0ms;
+}
+.dino-press-icon:active {
+  transform: scale(0.9);
+  transition-duration: 0ms;
+}
+
+/* Screen-reader-only utility — visually hidden, still in the accessibility tree. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border-width: 0;
+}
