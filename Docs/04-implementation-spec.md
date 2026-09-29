@@ -134,7 +134,14 @@ packages write beneath it and must not create it themselves.
 **Produces:** everything below. Nothing else starts until this merges.
 
 Scaffold Next.js 16 / React 19 / TS strict / Tailwind v4 / Vitest, then write the
-contracts. **Zod schemas with inferred types, zero implementation logic.**
+contracts. Zero implementation logic.
+
+**The convention, settled during Wave 0:** *data* contracts get Zod schemas with inferred
+types; *behavioural* contracts stay TypeScript interfaces. Zod earns its place where data
+crosses a boundary and must be gated — model output, stored state, API payloads, patches.
+It cannot meaningfully validate a function table like `DataAdapter.fetch`, and pretending
+otherwise produces ceremony rather than safety. Zod remains the single source: derive with
+`z.infer`, never hand-maintain a parallel JSON Schema.
 
 ### `src/contracts/surface.ts`
 
@@ -474,8 +481,8 @@ export interface ActionResult { ok: boolean; detail: string; recordId?: string }
 Contracts import `z` from `zod` and `ReactNode` from `react`; nothing else.
 
 **Done when:** `npm run build` and `npm run typecheck` pass on a scaffold that imports
-every contract; every type has a Zod schema and an inferred type; `src/contracts/index.ts`
-re-exports everything; **no type referenced by any Wave 1–3 package is missing** (check
+every contract; every data type has a Zod schema and an inferred type;
+`src/contracts/index.ts` re-exports everything; **no type referenced by any Wave 1–3 package is missing** (check
 this against the agent sections before declaring done — a gap here blocks five agents); a
 `Docs/decisions/` entry is added if any contract deviates from this spec.
 
@@ -744,7 +751,24 @@ to add a provider.
 
 ---
 
-# Wave 2 — five agents
+# Wave 2 — sequenced by coupling, not by package
+
+**Read [ADR 0008](decisions/0008-vertical-slice-before-fan-out.md) before starting any of
+this.** Wave 1's five-way parallel fan-out worked because its packages were genuinely
+independent. Wave 2's are not, so the shape changes:
+
+| Stage | What runs | Why |
+|---|---|---|
+| **2a, now, parallel** | **I** settings UI · **H** eval harness | Genuinely disjoint; consume contracts five implementations have exercised |
+| **2b, then, single package** | **Vertical slice** — `MONITOR` end to end: resolver → composer → shell → rendered surface | F and G share the patch-streaming boundary; neither is testable without assuming the other. Build it once rather than specifying it twice |
+| **2c, then, parallel** | **F** remaining modes · **G** remaining shell · **J** export | Against a boundary that exists, reusing the slice's render path |
+
+The package sections below stand as written — they are the specification for *what* each
+package must do. ADR 0008 changes *when and together with what* they get built.
+
+---
+
+# Wave 2 packages
 
 ## Agent F · Surface composer
 
@@ -772,6 +796,16 @@ to add a provider.
    - **No assistant prefill** — removed on current models, returns 400.
 4. **Tier 1 first, always.** Component selection is a **Jev `Choice` over the catalog** via
    D's resolver — retrieval before generation, without exception.
+
+   > **Jev cannot extract free text.** It has no generation primitive — only `choice`,
+   > `score` and `noul`, all closed-vocabulary. `IntentResult.slots` therefore carries
+   > **closed-set labels only**, never a value lifted out of the utterance. Anything
+   > needing open extraction ("the Nordic pilot" → a project id) is your job, on the slow
+   > path, from the records you were handed. Do not expect the resolver to have done it.
+
+   > **Provider shapes differ.** `ModelOption.thinking` is Anthropic-shaped
+   > (`adaptive` / `budget_tokens`). OpenAI uses leveled `reasoning.effort` instead —
+   > resolve that yourself per provider rather than assuming the Anthropic split.
 5. **Tier 2 next:** configure and compose existing primitives. The composer's job is
    arrangement and prop-filling, not invention.
 6. **Tier 3 is out of scope for this package.** On a genuine miss, yield
@@ -828,8 +862,11 @@ carrying a constraint set in turn one.
    This is the first thing anyone sees; treat it as a designed screen.
 4. **Manipulation → intent.** Click handlers emit `InputEvent { kind: "manipulation" }`.
    If the component's `ManipulationSpec.fastPath` returns patches, **apply them directly
-   and do not call the resolver.** Otherwise `describe()` it into a sentence and resolve.
-   This is the single most important wiring in the package.
+   and do not call the resolver.** Otherwise call `ManipulationSpec.describe()` and **put
+   the result on `InputEvent.description`** before resolving — you own the catalog and the
+   resolver does not, so skipping this drops it to a generic "user performed X on Y"
+   string and the classification signal degrades badly. This is the single most important
+   wiring in the package.
 5. **Render the confidence gate:** high → take the canvas; medium → offer it, do not
    impose; low → stay on rung one in text; strong runner-up (>0.25) → render the alternate
    as a visible affordance.

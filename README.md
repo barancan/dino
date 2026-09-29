@@ -65,7 +65,15 @@ Linear.** Episode completion is the integrity check — fast and wrong is not th
 
 ## Status
 
-Pre-implementation. Documentation complete; Wave 0 (shared contracts) not yet started.
+**Design and research, on `main`. A working implementation exists on
+[`feature/poc-implementation`](../../tree/feature/poc-implementation)** — 599 tests, the
+app boots, one mode (`MONITOR`) works end to end including live data, interaction freeze
+and a five-turn surface that amends rather than rebuilds.
+
+It is on a branch rather than here because the build outran the proof: twelve work
+packages is a product plan, not a proof of concept. `main` carries the design and
+everything we learned building it, while the scope gets cut back to what actually tests
+the thesis. See [`Docs/05-scope-review.md`](Docs/05-scope-review.md).
 
 ## Configuration
 

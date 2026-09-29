@@ -47,7 +47,32 @@ blue #3080ff · green #00c758 · orange #fe6e00 · red #e40014
 pink #f6339a · purple #ac4bff · cyan #00b7d7 · amber #ffd236
 ```
 
-### Data visualization palette — **[ours]**, and not yet designed
+### Data visualization palette — **[ours]**, derived by agent C
+
+Built, not improvised. Each of the eight accent hues was re-stepped in OKLCH into the
+light and dark lightness/chroma bands, then all 8! orderings were searched for the one
+maximizing worst-case adjacent separation under colour-vision deficiency **in both themes
+at once**:
+
+```
+green → purple → cyan → orange → blue → red → pink → amber
+```
+
+Adjacent-pair CVD ΔE 13.7 light / 13.6 dark against a target of ≥8. Normal-vision floor
+15.7 / 15.8 against a hard floor of 15 — passing, but tight.
+
+**`VIZ_ALL_PAIRS_SAFE_COUNT = 3`.** Only the first three slots clear the harder all-pairs
+check, so scatter, bubble and small-multiple forms cap at three series. More than that and
+non-adjacent pairs start colliding under CVD.
+
+**One documented warning:** amber in light mode is 2.49:1, below the 3:1 target. It is
+kept, under a relief rule — **every use ships a visible text label and never encodes
+meaning in colour alone.** Recorded here rather than silently accepted.
+
+Note that blue, the most brand-ish accent, lands at slot 5. Slot order is purely a
+CVD-safety artifact and deliberately not an aesthetic ranking.
+
+### Original brief — the palette was not yet designed
 
 Monogram never needed one; their content is lifestyle imagery. Ours is evidence, so we
 need a real system: categorical, sequential and diverging ramps, validated for

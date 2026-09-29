@@ -28,6 +28,19 @@ what fraction of it was Claude quietly covering for a 429.
 This is an instance of a general principle in this codebase: **failures degrade visibly.
 No silent fallbacks.** We would rather see the failure than hide it.
 
+## Amendment, 2026-09-29: SDK-level retry counts as a fallback
+
+Agent D set `maxRetries: 0` on the Typesafe client while implementing this, on the
+grounds that **a same-model retry quietly succeeding on attempt two masks the true 429
+rate just as surely as a fallback model would — one layer further down.**
+
+That is a sharper statement of the rule than the original decision, and it is adopted.
+The principle is not "do not substitute another model"; it is **do not hide failure**.
+Automatic retry hides it.
+
+Deliberate retry driven by the *user* — a visible "try again" — is fine. Retry the client
+performs on its own behalf is not.
+
 ## Consequences
 
 - Every resolver call records `latencyMs`, `modelVersion`, and outcome — including

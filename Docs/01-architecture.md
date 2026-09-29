@@ -95,8 +95,18 @@ type SurfacePatch =
 Rules the reducer enforces:
 
 1. **`updateData` never restructures.** It is the cheap path and must stay cheap.
-2. **Every patch is invertible.** The reducer returns the applied state *and* the
-   inverse patch. Undo is free, and it is how we property-test the engine.
+2. **Every patch is invertible.** The reducer returns the applied state *and* the inverse,
+   as `readonly SurfacePatch[]`. Undo is free, and it is how we property-test the engine.
+
+   The inverse is a **list, not a single patch**, and the reason is worth knowing: an
+   `updateData` that auto-vivifies several levels *and* carries `sources` has to be undone
+   at two different paths at once — the shallowest diverging point for the value, so no
+   scaffolding is left behind, and the patch's own literal path for provenance, which is a
+   flat dictionary unrelated to `data`'s nesting. One `{path, value, sources}` tuple cannot
+   say both. The two steps are safe in either order, because the shallower one is always a
+   full replace that supersedes the deeper one. Almost always length 1.
+
+   To undo a batch, apply `[...inverse].reverse()`.
 3. **A patch that references an unknown `ComponentId` is rejected**, not coerced.
 4. **Props are validated against the catalog schema before application.** An invalid
    patch never reaches the renderer.
@@ -217,6 +227,31 @@ A catalog of hand-authored primitives: accessible, Zod-schema'd, design-system-n
 Selection is a Jev `Choice` over the catalog — comfortably inside the 255-option ceiling
 — which yields a probability distribution over candidate components for free.
 
+### The emit convention
+
+A `fastPath` receives `(payload, state)` — but a primitive rendered twice on one surface
+needs to know *which instance* was touched. The convention, adopted from agent C's
+implementation and binding on agents F and G:
+
+> **The shell passes the emitting component's own id back through
+> `payload.componentId`.**
+
+Written down because C adopted it consistently in code and it existed nowhere else. A
+convention that lives only in one package's comments is an integration bug waiting for
+whoever wires the other side.
+
+**Two components deliberately have no `fastPath`, and the reasoning generalizes:**
+
+- `DraftEditor.submit` — proposing content must reach the resolver. A draft that applied
+  itself would bypass the approval gate.
+- `SecretField.replace` — **a secret must never become a `SurfacePatch`.** Patches are
+  pinned, exported and logged. Only `toggleReplace`, which is pure UI state, gets a fast
+  path.
+
+That second one is the sharper rule: **the patch stream is a persistence and export
+channel, not just a rendering mechanism.** Anything that must not be written down must
+not become a patch.
+
 ### Tier 2 — Extend
 
 Most apparent "new components" are existing ones configured differently. Primitives
@@ -271,6 +306,26 @@ Two packs in the demo:
   first, following taxfix's `src/domain/knowledge/retrieve.ts`; no vector DB is
   warranted at this corpus size (~200 documents).
 
+## The client/server boundary
+
+`src/connections` transitively pulls in `@typesafe-ai/sdk`, `@linear/sdk` and `node:fs`.
+**None of that may enter a `"use client"` component**, and importing the package barrel
+from client code drags all of it in.
+
+The rule, discovered by agent I while building the settings page:
+
+> **Client components import display data from `@/contracts` only.** `@/contracts` is pure
+> Zod and safe for the browser bundle. `@/connections`, `@/packs` and `@/resolver` are
+> server-only.
+
+The concrete proof that it holds is that **`/settings` prerenders statically**. If
+server-only code leaks into a client component, that build step is where it shows up — so
+a static `/settings` in the build output is the regression test, and it costs nothing.
+
+This is also why verifiable data belongs in the contracts rather than in the server
+packages: a settings UI needs model names, context windows and pricing, and it must be
+able to get them without reaching across the boundary.
+
 ## Latency budget
 
 Budgeted per stage, not globally — a blanket p95 is wrong for at least one stage, and
@@ -285,6 +340,32 @@ LLM latency is a function of output length.
 
 The skeleton is rendered from **partial tool arguments** (`input-streaming` tool-part
 state), before any result exists. The frame appears while the data is still arriving.
+
+## What the MONITOR slice established
+
+Three things the slice discovered by building rather than by specification. Full account
+in [`composer-shell.md`](composer-shell.md).
+
+**The cold start needs no model at all.** "Precompute so open is instant" turned out to
+mean something stronger than caching: the shell builds the entire first-paint
+`SurfaceState` **deterministically** from the pack's `AttentionItem[]`, in an async Server
+Component. No Claude, no Jev, no HTTP round trip. The composer's job starts at turn two.
+
+That is better than the design asked for. The first thing a user sees is now not merely
+fast — it is **incapable of being wrong**, because no inference produced it. The attention
+rules are deterministic, so the riskiest screen in an ambient product has no model in its
+path.
+
+**Nobody owned the tree walk.** Something has to read `children` and `slot` and decide
+layout, and no contract assigned it: the surface engine has no React, and the primitives
+deliberately do not reference each other. It landed in `src/shell/SurfaceRenderer.tsx` by
+elimination. Written down because the next renderer — the exporter — must reuse it rather
+than write a second one that drifts.
+
+**Failure lives outside `ComposeOutcome`.** Route-layer failures (`not_configured`,
+`unsupported_mode`, `provider_unreachable`) are carried by a `ComposeFrame` wrapper rather
+than by widening the frozen contract. `ComposeOutcome` describes what the composer
+produced; it does not describe whether the request survived.
 
 ## Surface lifecycle
 
@@ -313,6 +394,24 @@ The canvas shows real data, and that data moves. Decision and rationale in
 - Changed values are **marked, not silently swapped**. Components bound to deleted records
   are flagged, never removed from under the user. Sort order never changes under an active
   pointer.
+
+### Canonical record paths
+
+An adapter emits `SurfacePatch[]`, but it has no visibility into which surface is showing
+its records or which components are bound to them. The convention that resolves this,
+adopted from agent B's implementation:
+
+```
+/packs/<packId>/records/<recordId>
+```
+
+Adapters write `updateData` at that path and know nothing further. Components bind to it
+through the data layer. A record that disappears upstream gets `fields.deletedAt` merged
+in rather than being dropped, so a bound component can flag it instead of vanishing from
+under the user (ADR 0006).
+
+This is the separate-data-model payoff arriving exactly where it was supposed to: because
+values live apart from structure, a source of change needs to know nothing about layout.
 
 The architectural payoff: **an external change and a user manipulation are the same
 primitive.** Both are patches against the same state. Liveness needs no new machinery — it

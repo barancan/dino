@@ -4,6 +4,7 @@ node_modules/
 .pnp.js
 
 # builds
+*.tsbuildinfo
 .next/
 out/
 build/
@@ -20,6 +21,7 @@ coverage/
 
 # eval artifacts
 evals/runs/
+evals/reports/
 evals/*.local.json
 
 # synthesized components awaiting promotion (provisional, never committed)
@@ -29,6 +31,9 @@ src/synthesis/provisional/
 .dino/
 connections.json
 corpus.local.json
+
+# agent worktrees — these are real git repos; never track them
+.claude/worktrees/
 
 # os / editor
 .DS_Store
