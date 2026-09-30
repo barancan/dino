@@ -157,6 +157,8 @@ committed); `prose` gains `proposals[]`.
 | Token names compiled as Tailwind literals into ~30 files | **M1:** ship `@dino/react/theme.css` + two documented lines for Tailwind hosts. **M4:** rewrite the starter kit to plain `.dino-*` CSS over `var(--dino-*)`. **Non-negotiable from M1:** `DinoSurface`, `DinoComposer`, `DegradedState` use plain CSS so the core binding renders in a host with no Tailwind at all. |
 | Four rungs implemented as 2.5 | **Three:** `text` (prose in the rail, carrying `proposals[]` as approval chips), `card` (composer may only `addComponent`/`updateProps`/`updateData` into a `cardTarget` region), `takeover` (full vocabulary). *(In contracts since M0.)* |
 
+*(M2 findings on regions.)* **`root` is purely structural** — `DinoSurface` never renders its own body, only walks `root.children`, each grouped by its `slot`; with multiple top-level placements one visible root stops making sense. **`ComponentMeta.slot?: string`** declares a type's *default* region, which is what makes "a catalog slot naming an undeclared region throws at boot" literal. Neither is a frozen contract; both are the conventions M3+ build on.
+
 ## Package layout
 
 ```
@@ -214,6 +216,7 @@ A kitchen pantry — domestic, no issues or people, no external API.
 |---|---|---|
 | **M0** ✓ | pnpm workspace; generic contracts; surface verbatim | typecheck 0; property tests green |
 | **M1** ✓ | *(see row below)* | 203 tests; boots; browser guard fails a client import at bundle time; Level 3 pending real keys |
+| **M2** ✓ | *(see row below)* | 222 tests; `/` renders the cold-start surface with **no keys** and zero transport calls; `card` ops absent from the schema by construction; `DinoConfig` snapshotted by type test |
 | **M1** | `defineIntents`, `createDino` (3 intents, one fetch tool), resolver from config, composer loop (fetch only), `handlers.next()`, `createDinoClient`, `DinoProvider` + `DinoSurface` + minimal `DinoComposer`, starter `RecordList` + `Prose`, `theme.css`. No actions, no cold start, one region. | `pnpm dev` in `examples/pantry`; *"do we have paprika"* → a table; *"only things expiring this week"* → it **updates**, not rebuilds. **Merge `lib/runtime` → `main` here.** |
 | **M2** | `coldStart`; `PLAN` drilling from an expiring item; 3-rung gate from `principles.escalation`; `card` restriction; declared regions | accumulation across a change of intent, by integration test |
 | **M3** | `ActionTool`, `ProposalStore`, proposal frames, approve/reject, `ProposalCard`, `RecipeCard.cook` → `adjust_stock` → write → `pushExternal` | **freeze `DinoConfig`, `ComposeFrame`, `AnyTool`** |
