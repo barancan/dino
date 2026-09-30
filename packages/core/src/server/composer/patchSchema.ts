@@ -45,41 +45,64 @@ const surfaceComponentWireSchema = z.object({
   provisional: z.boolean().nullable(),
 });
 
+export const addComponentWire = z.object({
+  op: z.literal("addComponent"),
+  id: z.string(),
+  component: surfaceComponentWireSchema,
+  parent: z.string().nullable(),
+  index: z.number().int().nonnegative().nullable(),
+});
+const updatePropsWire = z.object({
+  op: z.literal("updateProps"),
+  id: z.string(),
+  props: z.record(z.string(), z.unknown()),
+});
+const removeComponentWire = z.object({ op: z.literal("removeComponent"), id: z.string() });
+const moveComponentWire = z.object({
+  op: z.literal("moveComponent"),
+  id: z.string(),
+  parent: z.string(),
+  index: z.number().int().nonnegative(),
+});
+const updateDataWire = z.object({
+  op: z.literal("updateData"),
+  path: z.string(),
+  value: z.unknown(),
+  /** `null` = clear provenance, an actual `SourceRef[]` = set it. The
+   *  wire schema drops the third "leave untouched" state the real
+   *  contract allows — the composer must always say one of the other
+   *  two explicitly. */
+  sources: z.array(sourceRefWireSchema).nullable(),
+});
+
 export function patchWireSchemaFor<I extends string>(mode: z.ZodType<I>) {
   return z.discriminatedUnion("op", [
-    z.object({
-      op: z.literal("addComponent"),
-      id: z.string(),
-      component: surfaceComponentWireSchema,
-      parent: z.string().nullable(),
-      index: z.number().int().nonnegative().nullable(),
-    }),
-    z.object({
-      op: z.literal("updateProps"),
-      id: z.string(),
-      props: z.record(z.string(), z.unknown()),
-    }),
-    z.object({ op: z.literal("removeComponent"), id: z.string() }),
-    z.object({
-      op: z.literal("moveComponent"),
-      id: z.string(),
-      parent: z.string(),
-      index: z.number().int().nonnegative(),
-    }),
-    z.object({
-      op: z.literal("updateData"),
-      path: z.string(),
-      value: z.unknown(),
-      /** `null` = clear provenance, an actual `SourceRef[]` = set it. The
-       *  wire schema drops the third "leave untouched" state the real
-       *  contract allows — the composer must always say one of the other
-       *  two explicitly. */
-      sources: z.array(sourceRefWireSchema).nullable(),
-    }),
+    addComponentWire,
+    updatePropsWire,
+    removeComponentWire,
+    moveComponentWire,
+    updateDataWire,
     z.object({ op: z.literal("setMode"), mode }),
   ]);
 }
 export type PatchWire<I extends string = string> = z.infer<ReturnType<typeof patchWireSchemaFor<I>>>;
+
+/**
+ * M2: the `card`-rung emit tool's own, STRUCTURALLY narrower grammar —
+ * `addComponent`/`updateProps`/`updateData` only. No `removeComponent`,
+ * `moveComponent` or `setMode` variant exists in this union at all, so a
+ * `card` turn's model literally cannot express them — "structural, not
+ * prompt discipline" (`Docs/06-runtime-design.md`, "The three-rung gate,
+ * wired"), the same trick the bounded tool loop already uses for
+ * termination. `cardTarget`-region membership (which `slot` a card may
+ * write into) is NOT expressible in a JSON Schema literal union here — the
+ * composer loop checks that post-hoc, as a typed `rung_restricted` failure,
+ * via `PatchValidator.validateSlot`.
+ */
+export function cardPatchWireSchema() {
+  return z.discriminatedUnion("op", [addComponentWire, updatePropsWire, updateDataWire]);
+}
+export type CardPatchWire = z.infer<ReturnType<typeof cardPatchWireSchema>>;
 
 /** Reintroduces `undefined`/omission for the real `SurfacePatch<I>` contract
  *  type from the wire's `null`-means-absent convention. Pure, no validation
@@ -133,4 +156,13 @@ export function composeToolInputSchemaFor<I extends string>(mode: z.ZodType<I>) 
  *  fixed for the instance's lifetime), not per request. */
 export function composeToolJsonSchemaFor<I extends string>(mode: z.ZodType<I>): Record<string, unknown> {
   return toStrictJsonSchema(composeToolInputSchemaFor(mode));
+}
+
+/** The `card`-rung emit tool's input schema — no `mode` param needed:
+ *  `setMode` isn't in `cardPatchWireSchema`'s vocabulary at all. */
+export function composeToolInputSchemaForCard() {
+  return z.object({ patches: z.array(cardPatchWireSchema()).min(1) });
+}
+export function composeToolJsonSchemaForCard(): Record<string, unknown> {
+  return toStrictJsonSchema(composeToolInputSchemaForCard());
 }
