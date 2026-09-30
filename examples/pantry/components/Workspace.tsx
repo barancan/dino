@@ -6,7 +6,7 @@ import { intents, type Intent } from "../dino.intents";
 import { pantryTableSpec } from "./PantryTable";
 import { answerSpec } from "./Answer";
 
-const catalog = createReactCatalog<Intent>([pantryTableSpec, answerSpec]);
+const catalog = createReactCatalog([pantryTableSpec, answerSpec]);
 
 // No coldStart in M1 (Docs/06-runtime-design.md milestone table) — a fixed,
 // deterministic prompt takes its place.
@@ -26,7 +26,8 @@ const initialState: SurfaceState<Intent> = {
   revision: 0,
 };
 
-const client = createDinoClient<Intent>({ endpoint: "/api/dino", intents, catalog });
+// `I` is inferred from `intents`/`catalog` here too — never annotated.
+const client = createDinoClient({ endpoint: "/api/dino", intents, catalog });
 
 export function Workspace() {
   return (
