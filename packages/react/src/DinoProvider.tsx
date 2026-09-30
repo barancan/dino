@@ -64,15 +64,9 @@ const RECENT_INTENTS_MAX = 3;
 
 export function DinoProvider<I extends string>({ client, initialState, catalog, children }: DinoProviderProps<I>) {
   const validator = useMemo(() => createCatalogValidator(catalog), [catalog]);
-  // `SurfaceHistory`/`createHistory`/`commit` (packages/core/src/surface, M0,
-  // moved verbatim) are NOT generic over `I` — by design, per
-  // `Docs/06-runtime-design.md`'s generics section: `I` threads through
-  // `SurfaceState`/`SurfacePatch` themselves, not through the engine that
-  // moves them. `SurfaceState<I>` -> `SurfaceState` is a safe widen going
-  // in; the casts below narrow back to `SurfaceState<I>` at the boundary
-  // where dino's OWN generic contracts (`dispatchManipulation`,
-  // `client.turn`) need it. See `Docs/07-m1-boundary.md`.
-  const [history, setHistory] = useState<SurfaceHistory>(() => createHistory(initialState));
+  // The engine (packages/core/src/surface) is generic over `I` end to end, so
+  // history.state is SurfaceState<I> with no narrowing needed anywhere below.
+  const [history, setHistory] = useState<SurfaceHistory<I>>(() => createHistory<I>(initialState));
   const freezeRef = useRef(createFreezeQueue<I>());
   const recentRef = useRef<I[]>([]);
   const [transcript, setTranscript] = useState<TranscriptTurn<I>[]>([]);
@@ -115,7 +109,7 @@ export function DinoProvider<I extends string>({ client, initialState, catalog, 
       const turnId = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`;
       setTranscript((t) => [...t, { id: turnId, label, status: "resolving" as const }].slice(-20));
       try {
-        for await (const frame of client.turn(event, history.state as SurfaceState<I>, recentRef.current)) {
+        for await (const frame of client.turn(event, history.state, recentRef.current)) {
           switch (frame.kind) {
             case "resolve": {
               if (!isIntentFailure(frame.outcome)) {
@@ -169,7 +163,7 @@ export function DinoProvider<I extends string>({ client, initialState, catalog, 
       reportInteraction,
       emit: (action, payload) => {
         const record = payload && typeof payload === "object" ? (payload as Record<string, unknown>) : {};
-        const result = dispatchManipulation(componentId, action, record, history.state as SurfaceState<I>, catalog, () => new Date().toISOString());
+        const result = dispatchManipulation(componentId, action, record, history.state, catalog, () => new Date().toISOString());
         if (result.kind === "fastPath") {
           applyNow(result.patches); // the user's own action — never queued, never routed through freeze.
         } else if (result.kind === "resolve") {
@@ -185,7 +179,7 @@ export function DinoProvider<I extends string>({ client, initialState, catalog, 
   const pushExternal = useCallback((patches: SurfacePatch<I>[]) => drainOrQueue(patches), [drainOrQueue]);
 
   const value = useMemo<DinoContextValue<I>>(
-    () => ({ state: history.state as SurfaceState<I>, catalog, transcript, submitUtterance, makeContext, pushExternal }),
+    () => ({ state: history.state, catalog, transcript, submitUtterance, makeContext, pushExternal }),
     [history.state, catalog, transcript, submitUtterance, makeContext, pushExternal],
   );
 

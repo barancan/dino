@@ -9,15 +9,15 @@ import type { BatchResult, PatchErr, PatchOk, PatchResult } from "./types";
 function err(error: string): PatchErr {
   return { ok: false, error };
 }
-function ok(state: SurfaceState, inverse: readonly SurfacePatch[]): PatchOk {
+function ok<I extends string = string>(state: SurfaceState<I>, inverse: readonly SurfacePatch<I>[]): PatchOk<I> {
   return { ok: true, state, inverse };
 }
 
-function applyAddComponent(
-  state: SurfaceState,
-  patch: Extract<SurfacePatch, { op: "addComponent" }>,
+function applyAddComponent<I extends string = string>(
+  state: SurfaceState<I>,
+  patch: Extract<SurfacePatch<I>, { op: "addComponent" }>,
   validator: PatchValidator,
-): PatchResult {
+): PatchResult<I> {
   if (patch.id !== patch.component.id) {
     return err(
       `addComponent: patch.id ("${patch.id}") must match component.id ("${patch.component.id}")`,
@@ -48,17 +48,17 @@ function applyAddComponent(
     components[patch.parent] = { ...parentComponent, children };
   }
 
-  const nextState: SurfaceState = { ...state, components };
+  const nextState: SurfaceState<I> = { ...state, components };
   // removeComponent recomputes the parent/index from state itself, so it is
   // the correct inverse regardless of where this insert landed.
-  const inverse: SurfacePatch = { op: "removeComponent", id: patch.id };
+  const inverse: SurfacePatch<I> = { op: "removeComponent", id: patch.id };
   return ok(nextState, [inverse]);
 }
 
-function applyRemoveComponent(
-  state: SurfaceState,
-  patch: Extract<SurfacePatch, { op: "removeComponent" }>,
-): PatchResult {
+function applyRemoveComponent<I extends string = string>(
+  state: SurfaceState<I>,
+  patch: Extract<SurfacePatch<I>, { op: "removeComponent" }>,
+): PatchResult<I> {
   const existing = state.components[patch.id];
   if (!existing) {
     return err(`removeComponent: unknown component "${patch.id}"`);
@@ -80,8 +80,8 @@ function applyRemoveComponent(
     }
   }
 
-  const nextState: SurfaceState = { ...state, components };
-  const inverse: SurfacePatch = {
+  const nextState: SurfaceState<I> = { ...state, components };
+  const inverse: SurfacePatch<I> = {
     op: "addComponent",
     id: patch.id,
     component: existing,
@@ -90,11 +90,11 @@ function applyRemoveComponent(
   return ok(nextState, [inverse]);
 }
 
-function applyUpdateProps(
-  state: SurfaceState,
-  patch: Extract<SurfacePatch, { op: "updateProps" }>,
+function applyUpdateProps<I extends string = string>(
+  state: SurfaceState<I>,
+  patch: Extract<SurfacePatch<I>, { op: "updateProps" }>,
   validator: PatchValidator,
-): PatchResult {
+): PatchResult<I> {
   const existing = state.components[patch.id];
   if (!existing) {
     return err(`updateProps: unknown component "${patch.id}"`);
@@ -120,15 +120,15 @@ function applyUpdateProps(
     ...state.components,
     [patch.id]: { ...existing, props: mergedProps },
   };
-  const nextState: SurfaceState = { ...state, components };
-  const inverse: SurfacePatch = { op: "updateProps", id: patch.id, props: oldForInverse };
+  const nextState: SurfaceState<I> = { ...state, components };
+  const inverse: SurfacePatch<I> = { op: "updateProps", id: patch.id, props: oldForInverse };
   return ok(nextState, [inverse]);
 }
 
-function applyMoveComponent(
-  state: SurfaceState,
-  patch: Extract<SurfacePatch, { op: "moveComponent" }>,
-): PatchResult {
+function applyMoveComponent<I extends string = string>(
+  state: SurfaceState<I>,
+  patch: Extract<SurfacePatch<I>, { op: "moveComponent" }>,
+): PatchResult<I> {
   const existing = state.components[patch.id];
   if (!existing) {
     return err(`moveComponent: unknown component "${patch.id}"`);
@@ -172,15 +172,15 @@ function applyMoveComponent(
   nextChildren.splice(insertAt, 0, patch.id);
   components[patch.parent] = withChildren(components[patch.parent]!, nextChildren);
 
-  const nextState: SurfaceState = { ...state, components };
-  const inverse: SurfacePatch = { op: "moveComponent", id: patch.id, parent: location.parentId, index: location.index };
+  const nextState: SurfaceState<I> = { ...state, components };
+  const inverse: SurfacePatch<I> = { op: "moveComponent", id: patch.id, parent: location.parentId, index: location.index };
   return ok(nextState, [inverse]);
 }
 
-function applyUpdateData(
-  state: SurfaceState,
-  patch: Extract<SurfacePatch, { op: "updateData" }>,
-): PatchResult {
+function applyUpdateData<I extends string = string>(
+  state: SurfaceState<I>,
+  patch: Extract<SurfacePatch<I>, { op: "updateData" }>,
+): PatchResult<I> {
   try {
     const segments = parseDataPath(patch.path);
     // Computed from `state.data`/`state.provenance` BEFORE the write — see
@@ -207,12 +207,12 @@ function applyUpdateData(
 
     // `components` is intentionally the SAME reference: updateData never
     // restructures the component graph. See surface/README.md.
-    const nextState: SurfaceState = { ...state, data: nextData, provenance: nextProvenance };
+    const nextState: SurfaceState<I> = { ...state, data: nextData, provenance: nextProvenance };
 
     const shortened = restore.path.length < segments.length;
     const restorePath = `/${restore.path.map(encodeSegment).join("/")}`;
 
-    let inverse: SurfacePatch[];
+    let inverse: SurfacePatch<I>[];
     if (!shortened) {
       // The ordinary case: the value's restore point IS the write's own
       // path, so one patch carries both value and provenance.
@@ -262,9 +262,9 @@ function priorSources(state: SurfaceState, path: string): SourceRef[] | null {
   return Object.hasOwn(state.provenance, path) ? state.provenance[path]! : null;
 }
 
-function applySetMode(state: SurfaceState, patch: Extract<SurfacePatch, { op: "setMode" }>): PatchResult {
-  const inverse: SurfacePatch = { op: "setMode", mode: state.mode };
-  const nextState: SurfaceState = { ...state, mode: patch.mode };
+function applySetMode<I extends string = string>(state: SurfaceState<I>, patch: Extract<SurfacePatch<I>, { op: "setMode" }>): PatchResult<I> {
+  const inverse: SurfacePatch<I> = { op: "setMode", mode: state.mode };
+  const nextState: SurfaceState<I> = { ...state, mode: patch.mode };
   return ok(nextState, [inverse]);
 }
 
@@ -278,12 +278,18 @@ function applySetMode(state: SurfaceState, patch: Extract<SurfacePatch, { op: "s
  * that introduce or change component props. This is how the reducer stays
  * independent of `src/ui/` — see contracts/component.ts `PatchValidator`.
  */
-export function applyPatch(state: SurfaceState, patch: SurfacePatch, validator: PatchValidator): PatchResult {
+export function applyPatch<I extends string = string>(
+  state: SurfaceState<I>,
+  patch: SurfacePatch<I>, validator: PatchValidator): PatchResult<I> {
   const parsed = surfacePatchSchema.safeParse(patch);
   if (!parsed.success) {
     return err(`invalid patch: ${parsed.error.message}`);
   }
-  const p = parsed.data;
+  // The parse is a SHAPE check, not a taxonomy check — the runtime narrows `mode`
+  // to the developer's intents before anything reaches the engine, and parsing
+  // leaves `mode` unchanged. So this narrowing is true, and it keeps Zod's
+  // unknown-key stripping rather than dispatching on the raw input.
+  const p = parsed.data as SurfacePatch<I>;
   switch (p.op) {
     case "addComponent":
       return applyAddComponent(state, p, validator);
@@ -305,13 +311,13 @@ export function applyPatch(state: SurfaceState, patch: SurfacePatch, validator: 
  * originally passed in — is untouched and the caller gets `{ ok: false }`;
  * no partial state is ever returned.
  */
-export function applyBatch(
-  state: SurfaceState,
-  patches: readonly SurfacePatch[],
+export function applyBatch<I extends string = string>(
+  state: SurfaceState<I>,
+  patches: readonly SurfacePatch<I>[],
   validator: PatchValidator,
-): BatchResult {
+): BatchResult<I> {
   let current = state;
-  const inverses: SurfacePatch[] = [];
+  const inverses: SurfacePatch<I>[] = [];
   for (const patch of patches) {
     const result = applyPatch(current, patch, validator);
     if (!result.ok) {
