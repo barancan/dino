@@ -86,7 +86,9 @@ developer: the compiler saying they forgot to handle `RESTOCK`.
 `defineIntents({...})` returns `IntentSet<I>` carrying `names`, `criteria` (this *is* the
 old `MODE_CRITERIA`, now data) and a `z.enum` built once. `I` threads through
 `SurfaceState`, `SurfacePatch`, `ComponentMeta.modes`, `IntentResult`, `ComposeInput`,
-`ComposeFrame`, `Dino`, `DinoClient`. It does *not* touch `ManipulationSpec`,
+`ComposeFrame`, `TurnFrame`, `Dino`, `DinoClient`. *(M1 finding: `TurnFrame` lives at the
+isomorphic root, not under `./server` — it is produced server-side but the browser client
+parses it off the NDJSON stream.)* It does *not* touch `ManipulationSpec`,
 `RenderContext`, the freeze queue, `SourceRef`, tools or proposals. Every contract
 defaults `I = string` so core internals compile with no parameter. Zod schemas are
 factories over the intent enum (`surfaceStateSchemaFor(intents.schema)`) with an
@@ -168,7 +170,7 @@ dino/                          pnpm workspace
 
 ## What moves from `feature/poc-implementation`
 
-**Verbatim:** `resolver/{projection,scope,jev-client,errors,log,thresholds}.ts`;
+**Verbatim:** `resolver/{projection,jev-client,errors,log,thresholds}.ts`;
 `composer/{patchSchema,proseSchema,incrementalPatches,validator,thinking,tierOne}.ts`;
 `shell/{interactionFreeze,manipulate,confidenceGate,ndjson}.ts` → **core root** (pure TS);
 `ui/{componentMeta,catalogMeta,catalog}.ts` → core/catalog + react; `ui/lib/*`,
@@ -211,6 +213,7 @@ A kitchen pantry — domestic, no issues or people, no external API.
 | | Scope | Done when |
 |---|---|---|
 | **M0** ✓ | pnpm workspace; generic contracts; surface verbatim | typecheck 0; property tests green |
+| **M1** ✓ | *(see row below)* | 203 tests; boots; browser guard fails a client import at bundle time; Level 3 pending real keys |
 | **M1** | `defineIntents`, `createDino` (3 intents, one fetch tool), resolver from config, composer loop (fetch only), `handlers.next()`, `createDinoClient`, `DinoProvider` + `DinoSurface` + minimal `DinoComposer`, starter `RecordList` + `Prose`, `theme.css`. No actions, no cold start, one region. | `pnpm dev` in `examples/pantry`; *"do we have paprika"* → a table; *"only things expiring this week"* → it **updates**, not rebuilds. **Merge `lib/runtime` → `main` here.** |
 | **M2** | `coldStart`; `PLAN` drilling from an expiring item; 3-rung gate from `principles.escalation`; `card` restriction; declared regions | accumulation across a change of intent, by integration test |
 | **M3** | `ActionTool`, `ProposalStore`, proposal frames, approve/reject, `ProposalCard`, `RecipeCard.cook` → `adjust_stock` → write → `pushExternal` | **freeze `DinoConfig`, `ComposeFrame`, `AnyTool`** |
