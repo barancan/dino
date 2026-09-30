@@ -7,24 +7,26 @@ import { isIntentFailure } from "../contracts/intent";
  * -> render the alternate as a visible affordance."
  *
  * Moved from `feature/poc-implementation`'s `src/shell/confidenceGate.ts`,
- * generalized over `I`. The resolver's `ThresholdConfig` only carries ONE
- * confidence cutoff per question plus the runner-up cutoff — it does not
- * define three separate high/medium/low bands, because deciding what a
- * confidence number means FOR THE UI is this package's job, not the
- * resolver's. `HIGH_CONFIDENCE` below is this module's own placeholder band
- * boundary, in the same honestly-flagged spirit as the resolver's own
- * `DEFAULT_THRESHOLDS` (`server/resolver/thresholds.ts`) — not derived from
- * any real curve. Re-derive both together once `@dino/eval` (M5) produces
- * one.
+ * generalized over `I`. Wired into `dino.turn()` at M2
+ * (`Docs/06-runtime-design.md`, "The three-rung gate, wired") — M1 built
+ * this module, tested it, and left it unused (see `Docs/07-m1-boundary.md`).
  *
- * NOT wired into `dino.turn()` for M1 — the 3-rung gate POLICY (deciding
- * take/offer/text and enforcing the `card` restriction) is explicitly out
- * of scope until M2 (`Docs/06-runtime-design.md` milestone table). This
- * module exists, tested, and unused by the M1 turn loop, which always
- * applies patches directly — the seam the design calls for is kept, not
- * built on top of yet.
+ * M2 CHANGE from the M1 shape: the take/offer/text banding now keys off
+ * `IntentResult.rung.confidence` (the escalation gate's OWN measured
+ * confidence — see `contracts/intent.ts`'s doc comment on `rung`), not
+ * `mode.confidence`. `mode` answers "which intent"; `rung` answers "how
+ * much interface does this deserve", which is the question this gate is
+ * actually banding. The M1 version banded on `mode.confidence` because
+ * `principles.escalation` didn't exist yet to band `rung.confidence`
+ * against — a placeholder this module's own M1 doc comment flagged as
+ * "not derived from any real curve," now replaced with the real thresholds
+ * the developer configures.
+ *
+ * `thresholds.mode.runnerUp` (from the resolver's `ThresholdConfig`) still
+ * gates the strong-runner-up-MODE affordance below — that's a different
+ * question (which mode is a close second) than the escalation band (how
+ * much interface for the top choice), so it keeps its own, separate cutoff.
  */
-const HIGH_CONFIDENCE = 0.75;
 
 /** Duplicated from `server/resolver/thresholds.ts`'s `DEFAULT_THRESHOLDS` —
  *  intentionally: this module lives at the isomorphic root and must not
@@ -37,6 +39,28 @@ export const DEFAULT_THRESHOLDS: ThresholdConfig = {
   continuity: { confidence: 0.5, runnerUp: 0.25 },
   scope: { confidence: 0.5, runnerUp: 0.25 },
   slots: { confidence: 0.6, runnerUp: 0.25 },
+};
+
+/**
+ * `principles.escalation` — the developer's own policy, not a library
+ * default: how confident the resolver's `rung` classification must be
+ * before dino takes the canvas outright (>= `takeoverMinConfidence`) versus
+ * merely offering it (>= `offerMinConfidence`, below that stays on `text`).
+ * "Confidence can only suppress, never promote" — even a `rung.choice` of
+ * `"takeover"` degrades to `text` below `offerMinConfidence`; nothing ever
+ * promotes `text` upward.
+ */
+export interface EscalationThresholds {
+  takeoverMinConfidence: number;
+  offerMinConfidence: number;
+}
+
+/** Placeholder default, same honesty discipline as `DEFAULT_THRESHOLDS`
+ *  above — not derived from a confidence-vs-accuracy curve. Matches the
+ *  numbers in the design doc's "developer's first 30 lines" example. */
+export const DEFAULT_ESCALATION: EscalationThresholds = {
+  takeoverMinConfidence: 0.75,
+  offerMinConfidence: 0.5,
 };
 
 export type GatePrimary = "take" | "offer" | "text";
@@ -68,26 +92,34 @@ function strongRunnerUp<I extends string>(intent: IntentResult<I>, thresholds: T
  * Maps a `ResolveOutcome` to what the caller should DO with it.
  * `IntentFailure` is passed through untouched, not folded into `GateResult`
  * — a failure isn't a confidence band, it's a different kind of thing.
+ *
+ * `escalation` is the developer's `principles.escalation` (required config
+ * as of M2 — see `server/dino.ts`'s `DinoPrinciples`). `thresholds` stays
+ * the resolver's own `ThresholdConfig`, used here ONLY for the runner-up
+ * mode cutoff.
  */
 export function gate<I extends string = string>(
   outcome: ResolveOutcome<I>,
+  escalation: EscalationThresholds = DEFAULT_ESCALATION,
   thresholds: ThresholdConfig = DEFAULT_THRESHOLDS,
 ): Gate<I> {
   if (isIntentFailure(outcome)) return { kind: "failure", failure: outcome };
 
   const runnerUp = strongRunnerUp(outcome, thresholds);
 
-  // "stay on rung one in text" is what `rung.choice === "text"` already
-  // means, independent of how confident `mode` is.
+  // A structural "text" classification always stays text, independent of
+  // how confident the rung classification itself was.
   if (outcome.rung.choice === "text") {
     return { kind: "result", result: { primary: "text", runnerUp } };
   }
 
-  if (outcome.mode.confidence >= HIGH_CONFIDENCE) {
+  if (outcome.rung.confidence >= escalation.takeoverMinConfidence) {
     return { kind: "result", result: { primary: "take", runnerUp } };
   }
-  if (outcome.mode.confidence >= thresholds.mode.confidence) {
+  if (outcome.rung.confidence >= escalation.offerMinConfidence) {
     return { kind: "result", result: { primary: "offer", runnerUp } };
   }
+  // Below offerMinConfidence: confidence can only suppress, never promote —
+  // a classified card/takeover with low rung confidence degrades to text.
   return { kind: "result", result: { primary: "text", runnerUp } };
 }
