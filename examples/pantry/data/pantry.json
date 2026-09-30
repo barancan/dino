@@ -1,0 +1,322 @@
+[
+  {
+    "id": "paprika-1",
+    "name": "Paprika",
+    "qty": 3,
+    "unit": "jars",
+    "expiresAt": "2026-10-10",
+    "location": "Spice Rack"
+  },
+  {
+    "id": "cumin-1",
+    "name": "Cumin",
+    "qty": 1,
+    "unit": "jars",
+    "expiresAt": "2026-10-03",
+    "location": "Spice Rack"
+  },
+  {
+    "id": "cumin-2",
+    "name": "Ground Cumin",
+    "qty": 2,
+    "unit": "jars",
+    "expiresAt": "2026-11-09",
+    "location": "Spice Rack"
+  },
+  {
+    "id": "turmeric-1",
+    "name": "Turmeric",
+    "qty": 1,
+    "unit": "jars",
+    "expiresAt": "2027-01-28",
+    "location": "Spice Rack"
+  },
+  {
+    "id": "cinnamon-1",
+    "name": "Cinnamon Sticks",
+    "qty": 2,
+    "unit": "packs",
+    "expiresAt": "2027-04-18",
+    "location": "Spice Rack"
+  },
+  {
+    "id": "oregano-1",
+    "name": "Dried Oregano",
+    "qty": 1,
+    "unit": "jars",
+    "expiresAt": "2026-11-29",
+    "location": "Spice Rack"
+  },
+  {
+    "id": "basil-1",
+    "name": "Dried Basil",
+    "qty": 1,
+    "unit": "jars",
+    "expiresAt": "2026-10-25",
+    "location": "Spice Rack"
+  },
+  {
+    "id": "chili-1",
+    "name": "Chili Flakes",
+    "qty": 2,
+    "unit": "jars",
+    "expiresAt": "2026-12-29",
+    "location": "Spice Rack"
+  },
+  {
+    "id": "blackpepper-1",
+    "name": "Black Pepper",
+    "qty": 1,
+    "unit": "jars",
+    "expiresAt": "2027-02-27",
+    "location": "Spice Rack"
+  },
+  {
+    "id": "saltf-1",
+    "name": "Sea Salt",
+    "qty": 2,
+    "unit": "boxes",
+    "expiresAt": "2027-09-30",
+    "location": "Pantry Shelf 1"
+  },
+  {
+    "id": "rice-1",
+    "name": "Basmati Rice",
+    "qty": 1,
+    "unit": "bags",
+    "expiresAt": "2027-03-29",
+    "location": "Pantry Shelf 1"
+  },
+  {
+    "id": "rice-2",
+    "name": "Jasmine Rice",
+    "qty": 2,
+    "unit": "bags",
+    "expiresAt": "2027-03-29",
+    "location": "Pantry Shelf 1"
+  },
+  {
+    "id": "pasta-1",
+    "name": "Spaghetti",
+    "qty": 3,
+    "unit": "boxes",
+    "expiresAt": "2027-07-27",
+    "location": "Pantry Shelf 1"
+  },
+  {
+    "id": "pasta-2",
+    "name": "Penne",
+    "qty": 2,
+    "unit": "boxes",
+    "expiresAt": "2027-07-27",
+    "location": "Pantry Shelf 1"
+  },
+  {
+    "id": "flour-1",
+    "name": "All-Purpose Flour",
+    "qty": 1,
+    "unit": "bags",
+    "expiresAt": "2026-12-29",
+    "location": "Pantry Shelf 1"
+  },
+  {
+    "id": "sugar-1",
+    "name": "White Sugar",
+    "qty": 1,
+    "unit": "bags",
+    "expiresAt": "2027-09-30",
+    "location": "Pantry Shelf 1"
+  },
+  {
+    "id": "oats-1",
+    "name": "Rolled Oats",
+    "qty": 1,
+    "unit": "bags",
+    "expiresAt": "2027-01-28",
+    "location": "Pantry Shelf 2"
+  },
+  {
+    "id": "lentils-1",
+    "name": "Red Lentils",
+    "qty": 2,
+    "unit": "bags",
+    "expiresAt": "2027-04-18",
+    "location": "Pantry Shelf 2"
+  },
+  {
+    "id": "beans-1",
+    "name": "Black Beans (canned)",
+    "qty": 4,
+    "unit": "cans",
+    "expiresAt": "2027-11-04",
+    "location": "Pantry Shelf 2"
+  },
+  {
+    "id": "beans-2",
+    "name": "Chickpeas (canned)",
+    "qty": 3,
+    "unit": "cans",
+    "expiresAt": "2027-11-04",
+    "location": "Pantry Shelf 2"
+  },
+  {
+    "id": "tomato-1",
+    "name": "Canned Tomatoes",
+    "qty": 5,
+    "unit": "cans",
+    "expiresAt": "2026-10-02",
+    "location": "Pantry Shelf 2"
+  },
+  {
+    "id": "tomato-2",
+    "name": "Tomato Paste",
+    "qty": 2,
+    "unit": "tubes",
+    "expiresAt": "2026-11-29",
+    "location": "Pantry Shelf 2"
+  },
+  {
+    "id": "stock-1",
+    "name": "Vegetable Stock",
+    "qty": 2,
+    "unit": "cartons",
+    "expiresAt": "2026-10-30",
+    "location": "Pantry Shelf 2"
+  },
+  {
+    "id": "stock-2",
+    "name": "Chicken Stock",
+    "qty": 1,
+    "unit": "cartons",
+    "expiresAt": "2026-10-04",
+    "location": "Pantry Shelf 2"
+  },
+  {
+    "id": "honey-1",
+    "name": "Honey",
+    "qty": 1,
+    "unit": "jars",
+    "expiresAt": "2028-02-12",
+    "location": "Pantry Shelf 3"
+  },
+  {
+    "id": "oliveoil-1",
+    "name": "Olive Oil",
+    "qty": 1,
+    "unit": "bottles",
+    "expiresAt": "2027-04-18",
+    "location": "Pantry Shelf 3"
+  },
+  {
+    "id": "vinegar-1",
+    "name": "Balsamic Vinegar",
+    "qty": 1,
+    "unit": "bottles",
+    "expiresAt": "2027-07-27",
+    "location": "Pantry Shelf 3"
+  },
+  {
+    "id": "soysauce-1",
+    "name": "Soy Sauce",
+    "qty": 1,
+    "unit": "bottles",
+    "expiresAt": "2027-06-07",
+    "location": "Pantry Shelf 3"
+  },
+  {
+    "id": "peanutbutter-1",
+    "name": "Peanut Butter",
+    "qty": 1,
+    "unit": "jars",
+    "expiresAt": "2027-02-27",
+    "location": "Pantry Shelf 3"
+  },
+  {
+    "id": "milk-1",
+    "name": "Whole Milk",
+    "qty": 1,
+    "unit": "cartons",
+    "expiresAt": "2026-10-05",
+    "location": "Fridge"
+  },
+  {
+    "id": "yogurt-1",
+    "name": "Greek Yogurt",
+    "qty": 2,
+    "unit": "tubs",
+    "expiresAt": "2026-10-06",
+    "location": "Fridge"
+  },
+  {
+    "id": "butter-1",
+    "name": "Butter",
+    "qty": 2,
+    "unit": "blocks",
+    "expiresAt": "2026-10-21",
+    "location": "Fridge"
+  },
+  {
+    "id": "eggs-1",
+    "name": "Eggs",
+    "qty": 1,
+    "unit": "dozen",
+    "expiresAt": "2026-10-14",
+    "location": "Fridge"
+  },
+  {
+    "id": "cheese-1",
+    "name": "Cheddar Cheese",
+    "qty": 1,
+    "unit": "blocks",
+    "expiresAt": "2026-10-30",
+    "location": "Fridge"
+  },
+  {
+    "id": "carrots-1",
+    "name": "Carrots",
+    "qty": 2,
+    "unit": "bunches",
+    "expiresAt": "2026-10-07",
+    "location": "Fridge"
+  },
+  {
+    "id": "onions-1",
+    "name": "Onions",
+    "qty": 1,
+    "unit": "bag",
+    "expiresAt": "2026-10-21",
+    "location": "Pantry Shelf 4"
+  },
+  {
+    "id": "garlic-1",
+    "name": "Garlic",
+    "qty": 4,
+    "unit": "bulbs",
+    "expiresAt": "2026-10-30",
+    "location": "Pantry Shelf 4"
+  },
+  {
+    "id": "potatoes-1",
+    "name": "Potatoes",
+    "qty": 1,
+    "unit": "bag",
+    "expiresAt": "2026-10-21",
+    "location": "Pantry Shelf 4"
+  },
+  {
+    "id": "bread-1",
+    "name": "Sourdough Bread",
+    "qty": 1,
+    "unit": "loaves",
+    "expiresAt": "2026-10-04",
+    "location": "Counter"
+  },
+  {
+    "id": "frozenpeas-1",
+    "name": "Frozen Peas",
+    "qty": 1,
+    "unit": "bags",
+    "expiresAt": "2027-03-29",
+    "location": "Freezer"
+  }
+]
