@@ -15,4 +15,5 @@ export const answerMeta: ComponentMeta<Intent> = {
   description: "A direct text answer — heading/paragraph/list blocks, with per-span source citations. Use when there is nothing to tabulate, just a sentence or two to say.",
   modes: ["FIND", "PLAN", "RESTOCK"],
   propsSchema: proseProps,
+  slot: "main",
 };

@@ -1,8 +1,12 @@
-import { describe, expect, it } from "vitest";
-import { applyBatch, createCatalogValidator, isIntentFailure, type SurfaceState, type TurnFrame } from "@dino/core";
-import { COMPOSE_TOOL_NAME, createDino } from "@dino/core/server";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { applyBatch, createCatalogMeta, createCatalogValidator, dispatchManipulation, isIntentFailure, type SurfaceState, type TurnFrame } from "@dino/core";
+import { COMPOSE_TOOL_NAME, PROSE_TOOL_NAME, createDino } from "@dino/core/server";
 import { intents, type Intent } from "./dino.intents";
-import { catalogMeta, principles, searchPantryTool } from "./dino.config";
+import { layout } from "./dino.layout";
+import { catalogMeta, dino, principles, searchPantryTool, expiringItemsTool, searchRecipesTool } from "./dino.config";
+import { pantryTableMeta } from "./components/PantryTable.meta";
+import { answerMeta } from "./components/Answer.meta";
+import { stockTileMeta } from "./components/StockTile.meta";
 
 /**
  * Level 1 of M1's "done when" (Docs/06-runtime-design.md): drives
@@ -127,9 +131,38 @@ function buildDino(classifierFetch: typeof fetch, composerFetch: typeof fetch) {
       classifier: { provider: "typesafe", apiKey: "test-classifier-key", model: "jev-1.13.0", fetch: classifierFetch },
       composer: { provider: "anthropic", apiKey: "test-composer-key", model: "claude-opus-5", fetch: composerFetch },
     },
-    tools: [searchPantryTool],
+    tools: [searchPantryTool, expiringItemsTool, searchRecipesTool],
     principles,
   });
+}
+
+/** A RESTOCK surface shaped like `dino.config.ts`'s own cold start —
+ *  `pantry-table` in `main`, `stock-tile` in `status` — used as the
+ *  starting `state` for the M2 scenarios below. */
+function restockState(): SurfaceState<Intent> {
+  return {
+    id: "cold-start",
+    mode: "RESTOCK",
+    root: "root",
+    components: {
+      root: { id: "root", type: "Root", props: {}, children: ["pantry-table", "stock-tile"] },
+      "pantry-table": {
+        id: "pantry-table",
+        type: "PantryTable",
+        props: { id: "pantry-table", caption: "Expiring within 7 days", records: [{ id: "cumin-1", primary: "Cumin", secondary: "1 jars · expires 2026-10-03 · Spice Rack" }] },
+        slot: "main",
+      },
+      "stock-tile": {
+        id: "stock-tile",
+        type: "StockTile",
+        props: { id: "stock-tile", label: "Expiring within 7 days", value: 1, status: "good" },
+        slot: "status",
+      },
+    },
+    data: { records: { pantry: { "cumin-1": { qty: 1, unit: "jars", expiresAt: "2026-10-03", location: "Spice Rack" } } } },
+    provenance: { "/records/pantry/cumin-1": [{ sourceId: "search_pantry", recordId: "cumin-1", label: "Cumin" }] },
+    revision: 0,
+  };
 }
 
 async function collectFrames<I extends string>(gen: AsyncGenerator<TurnFrame<I>>): Promise<TurnFrame<I>[]> {
@@ -315,5 +348,220 @@ describe("dino.turn() over a fake Anthropic + fake classifier transport", () => 
     const frames = await collectFrames(unconfigured.turn({ kind: "utterance", text: "do we have paprika", at: "2026-09-30T09:00:00Z" }, initialState(), []));
     const failure = frames.find((f) => f.kind === "failure");
     expect(failure && failure.kind === "failure" && failure.reason).toBe("not_configured");
+  });
+});
+
+// ---------------------------------------------------------------------
+// M2 — cold start; PLAN drilling (the load-bearing piece); the three-rung
+// gate wired; the card restriction. Docs/06-runtime-design.md, "Done when".
+// ---------------------------------------------------------------------
+
+describe("M2: cold start", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("dino.coldStart() builds the RESTOCK surface (pantry-table + stock-tile) with ZERO transport calls", async () => {
+    const spy = vi.fn(async () => {
+      throw new Error("dino.coldStart() must never touch the network — it is deterministic, no model, no classifier call");
+    });
+    vi.stubGlobal("fetch", spy);
+
+    const state = await dino.coldStart();
+
+    expect(spy).not.toHaveBeenCalled();
+    expect(state).not.toBeNull();
+    if (!state) throw new Error("expected a cold-start state");
+    expect(state.mode).toBe("RESTOCK");
+    expect(state.components["pantry-table"]).toBeDefined();
+    expect(state.components["pantry-table"]!.slot).toBe("main");
+    expect(state.components["stock-tile"]).toBeDefined();
+    expect(state.components["stock-tile"]!.slot).toBe("status");
+  });
+});
+
+describe("M2: PLAN drilling from an expiring item — the load-bearing piece", () => {
+  const planMealsAnswer = {
+    mode: { choice: "PLAN", probabilities: { PLAN: 0.9, RESTOCK: 0.08, FIND: 0.02 }, confidence: 0.9 },
+    rung: { choice: "card", probabilities: { card: 0.85, text: 0.1, takeover: 0.05 }, confidence: 0.85 },
+    continuity: { choice: "extend", probabilities: { extend: 0.95, replace: 0.03, beside: 0.02 }, confidence: 0.95 },
+    scope: { choice: "recipes", probabilities: { recipes: 0.9, pantry: 0.05, none: 0.05 }, confidence: 0.9 },
+  };
+
+  it('a plan_meals click has NO fastPath — it reaches the resolver, and PLAN/extend adds a RecipeList beside the untouched RESTOCK table', async () => {
+    const before = restockState();
+
+    // Proves the manipulation itself has no fastPath: dispatchManipulation
+    // must return "resolve", never "fastPath".
+    const dispatch = dispatchManipulation("pantry-table", "plan_meals", { componentId: "pantry-table", recordId: "cumin-1" }, before, catalogMeta, () => "2026-09-30T09:10:00Z");
+    expect(dispatch.kind).toBe("resolve");
+    if (dispatch.kind !== "resolve") throw new Error("expected plan_meals to reach the resolver");
+    expect(dispatch.event.kind).toBe("manipulation");
+    if (dispatch.event.kind === "manipulation") {
+      expect(dispatch.event.description).toMatch(/plan meals using the cumin/i);
+    }
+
+    const classifierFetch = createFakeTypesafeFetch([planMealsAnswer]);
+    const composerFetch = createFakeAnthropicFetch([
+      anthropicToolUseResponse([{ id: "tu_1", name: "search_recipes", input: { ingredientNames: ["cumin"] } }]),
+      anthropicToolUseResponse([
+        {
+          id: "tu_2",
+          name: COMPOSE_TOOL_NAME,
+          input: {
+            patches: [
+              {
+                op: "addComponent",
+                id: "recipe-list",
+                component: {
+                  id: "recipe-list",
+                  type: "RecipeList",
+                  props: { id: "recipe-list", caption: "Recipes using cumin", records: [{ id: "recipe-tomato-lentil-soup", primary: "Tomato Lentil Soup", secondary: "35 min" }] },
+                  children: null,
+                  slot: "aside",
+                  provisional: null,
+                },
+                parent: "root",
+                index: null,
+              },
+            ],
+          },
+        },
+      ]),
+    ]);
+
+    const testDino = buildDino(classifierFetch, composerFetch);
+    const frames = await collectFrames(testDino.turn(dispatch.event, before, ["RESTOCK"]));
+
+    const resolveFrame = frames.find((f) => f.kind === "resolve");
+    expect(resolveFrame && !isIntentFailure(resolveFrame.outcome) && resolveFrame.outcome.mode.choice).toBe("PLAN");
+    expect(resolveFrame && !isIntentFailure(resolveFrame.outcome) && resolveFrame.outcome.continuity.choice).toBe("extend");
+
+    const toolCallFrame = frames.find((f) => f.kind === "tool_call");
+    expect(toolCallFrame && toolCallFrame.kind === "tool_call" && toolCallFrame.name).toBe("search_recipes");
+
+    const patchesFrame = frames.find((f) => f.kind === "patches");
+    expect(patchesFrame).toBeDefined();
+    if (!patchesFrame || patchesFrame.kind !== "patches") throw new Error("expected a patches frame");
+
+    // The thesis: no removeComponent anywhere in the batch.
+    expect(patchesFrame.patches.some((p) => p.op === "removeComponent")).toBe(false);
+
+    const validator = createCatalogValidator(catalogMeta, layout);
+    const after = applyBatch(before, patchesFrame.patches, validator);
+    expect(after.ok).toBe(true);
+    if (!after.ok) throw new Error(after.error);
+
+    // The RESTOCK table: same id, byte-identical props — untouched.
+    expect(after.state.components["pantry-table"]).toEqual(before.components["pantry-table"]);
+    // The new recipe list landed beside it, in the card-target region.
+    expect(after.state.components["recipe-list"]).toBeDefined();
+    expect(after.state.components["recipe-list"]!.slot).toBe("aside");
+    expect(after.state.components.root!.children).toContain("pantry-table");
+    expect(after.state.components.root!.children).toContain("recipe-list");
+  });
+});
+
+describe("M2: the three-rung gate — confidence can only suppress", () => {
+  it("rung confidence below offerMinConfidence stays on text (emit_prose), never emit_surface_patches — the canvas is unchanged", async () => {
+    const lowConfidenceTakeover = {
+      mode: { choice: "FIND", probabilities: { FIND: 0.9, PLAN: 0.05, RESTOCK: 0.05 }, confidence: 0.9 },
+      rung: { choice: "takeover", probabilities: { takeover: 0.2, card: 0.3, text: 0.5 }, confidence: 0.2 },
+      continuity: { choice: "extend", probabilities: { extend: 0.9, replace: 0.05, beside: 0.05 }, confidence: 0.9 },
+      scope: { choice: "pantry", probabilities: { pantry: 0.9, none: 0.1 }, confidence: 0.9 },
+    };
+    const classifierFetch = createFakeTypesafeFetch([lowConfidenceTakeover]);
+    const composerFetch = createFakeAnthropicFetch([
+      anthropicToolUseResponse([
+        {
+          id: "tu_1",
+          name: PROSE_TOOL_NAME,
+          input: { blocks: [{ kind: "paragraph", inline: [{ text: "You have three jars of paprika.", strong: null, source: null }] }] },
+        },
+      ]),
+    ]);
+    const before = initialState();
+    const testDino = buildDino(classifierFetch, composerFetch);
+    const frames = await collectFrames(testDino.turn({ kind: "utterance", text: "do we have paprika", at: "2026-09-30T09:00:00Z" }, before, []));
+
+    expect(frames.some((f) => f.kind === "patches")).toBe(false);
+    expect(frames.some((f) => f.kind === "offer")).toBe(false);
+    const proseFrame = frames.find((f) => f.kind === "prose");
+    expect(proseFrame).toBeDefined();
+
+    // Canvas unchanged: no patches frame ever existed to apply.
+    expect(before).toEqual(initialState());
+  });
+});
+
+describe("M2: the card restriction — structural, backstopped by a typed failure", () => {
+  const cardAnswer = {
+    mode: { choice: "PLAN", probabilities: { PLAN: 0.9 }, confidence: 0.9 },
+    rung: { choice: "card", probabilities: { card: 0.85 }, confidence: 0.85 },
+    continuity: { choice: "extend", probabilities: { extend: 0.9 }, confidence: 0.9 },
+    scope: { choice: "recipes", probabilities: { recipes: 0.9 }, confidence: 0.9 },
+  };
+
+  it("removeComponent is not even expressible in the card tool's schema — a parse failure, canvas unchanged", async () => {
+    const classifierFetch = createFakeTypesafeFetch([cardAnswer]);
+    const composerFetch = createFakeAnthropicFetch([
+      anthropicToolUseResponse([{ id: "tu_1", name: COMPOSE_TOOL_NAME, input: { patches: [{ op: "removeComponent", id: "pantry-table" }] } }]),
+    ]);
+    const before = restockState();
+    const testDino = buildDino(classifierFetch, composerFetch);
+    const frames = await collectFrames(testDino.turn({ kind: "utterance", text: "plan meals", at: "2026-09-30T09:00:00Z" }, before, []));
+
+    expect(frames.some((f) => f.kind === "patches")).toBe(false);
+    const failure = frames.find((f) => f.kind === "failure");
+    expect(failure).toBeDefined();
+    expect(before).toEqual(restockState());
+  });
+
+  it("an addComponent targeting a non-cardTarget slot is rejected as a typed rung_restricted failure, canvas unchanged", async () => {
+    const classifierFetch = createFakeTypesafeFetch([cardAnswer]);
+    const composerFetch = createFakeAnthropicFetch([
+      anthropicToolUseResponse([
+        {
+          id: "tu_1",
+          name: COMPOSE_TOOL_NAME,
+          input: {
+            patches: [
+              {
+                op: "addComponent",
+                id: "sneaky",
+                component: { id: "sneaky", type: "RecipeList", props: { id: "sneaky", caption: "x", records: [] }, children: null, slot: "main", provisional: null },
+                parent: "root",
+                index: null,
+              },
+            ],
+          },
+        },
+      ]),
+    ]);
+    const before = restockState();
+    const testDino = buildDino(classifierFetch, composerFetch);
+    const frames = await collectFrames(testDino.turn({ kind: "utterance", text: "plan meals", at: "2026-09-30T09:00:00Z" }, before, []));
+
+    expect(frames.some((f) => f.kind === "patches")).toBe(false);
+    const failure = frames.find((f) => f.kind === "failure");
+    expect(failure).toBeDefined();
+    expect(failure && failure.kind === "failure" && failure.reason).toBe("rung_restricted");
+    expect(before).toEqual(restockState());
+  });
+});
+
+describe("M2: declared regions — fail at boot, not at first request", () => {
+  it("a catalog entry whose slot names an undeclared region makes createDino throw at boot", () => {
+    const brokenCatalog = createCatalogMeta<Intent>([{ ...pantryTableMeta, slot: "nonexistent-region" }, answerMeta, stockTileMeta]);
+    expect(() =>
+      createDino<Intent>({
+        intents,
+        catalog: brokenCatalog,
+        models: {
+          classifier: { provider: "typesafe", apiKey: "", model: "jev-1.13.0" },
+          composer: { provider: "anthropic", apiKey: "", model: "claude-opus-5" },
+        },
+        tools: [searchPantryTool],
+        principles,
+      }),
+    ).toThrow(/declares slot "nonexistent-region", which is not a declared region/);
   });
 });
