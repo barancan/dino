@@ -1,0 +1,156 @@
+[
+  {
+    "id": "recipe-tomato-lentil-soup",
+    "title": "Tomato Lentil Soup",
+    "minutes": 35,
+    "tags": ["soup", "vegetarian", "freezer-friendly"],
+    "ingredients": [
+      { "name": "Red Lentils", "qty": 1, "unit": "bags" },
+      { "name": "Canned Tomatoes", "qty": 1, "unit": "cans" },
+      { "name": "Onions", "qty": 1, "unit": "bag" },
+      { "name": "Garlic", "qty": 2, "unit": "bulbs" },
+      { "name": "Vegetable Stock", "qty": 1, "unit": "cartons" },
+      { "name": "Cumin", "qty": 1, "unit": "jars" }
+    ]
+  },
+  {
+    "id": "recipe-paprika-chicken-stock-rice",
+    "title": "Paprika Rice with Chicken Stock",
+    "minutes": 40,
+    "tags": ["rice", "one-pot"],
+    "ingredients": [
+      { "name": "Basmati Rice", "qty": 1, "unit": "bags" },
+      { "name": "Paprika", "qty": 1, "unit": "jars" },
+      { "name": "Chicken Stock", "qty": 1, "unit": "cartons" },
+      { "name": "Onions", "qty": 1, "unit": "bag" },
+      { "name": "Garlic", "qty": 1, "unit": "bulbs" }
+    ]
+  },
+  {
+    "id": "recipe-black-bean-chili",
+    "title": "Smoky Black Bean Chili",
+    "minutes": 45,
+    "tags": ["chili", "vegetarian", "freezer-friendly"],
+    "ingredients": [
+      { "name": "Black Beans (canned)", "qty": 2, "unit": "cans" },
+      { "name": "Canned Tomatoes", "qty": 1, "unit": "cans" },
+      { "name": "Chili Flakes", "qty": 1, "unit": "jars" },
+      { "name": "Paprika", "qty": 1, "unit": "jars" },
+      { "name": "Onions", "qty": 1, "unit": "bag" },
+      { "name": "Garlic", "qty": 2, "unit": "bulbs" }
+    ]
+  },
+  {
+    "id": "recipe-chickpea-tomato-stew",
+    "title": "Chickpea and Tomato Stew",
+    "minutes": 30,
+    "tags": ["stew", "vegetarian"],
+    "ingredients": [
+      { "name": "Chickpeas (canned)", "qty": 1, "unit": "cans" },
+      { "name": "Tomato Paste", "qty": 1, "unit": "tubes" },
+      { "name": "Cumin", "qty": 1, "unit": "jars" },
+      { "name": "Garlic", "qty": 2, "unit": "bulbs" },
+      { "name": "Olive Oil", "qty": 1, "unit": "bottles" }
+    ]
+  },
+  {
+    "id": "recipe-spaghetti-aglio-olio",
+    "title": "Spaghetti Aglio e Olio",
+    "minutes": 20,
+    "tags": ["pasta", "quick", "weeknight"],
+    "ingredients": [
+      { "name": "Spaghetti", "qty": 1, "unit": "boxes" },
+      { "name": "Garlic", "qty": 3, "unit": "bulbs" },
+      { "name": "Olive Oil", "qty": 1, "unit": "bottles" },
+      { "name": "Chili Flakes", "qty": 1, "unit": "jars" }
+    ]
+  },
+  {
+    "id": "recipe-penne-tomato-basil",
+    "title": "Penne with Tomato and Basil",
+    "minutes": 25,
+    "tags": ["pasta", "weeknight"],
+    "ingredients": [
+      { "name": "Penne", "qty": 1, "unit": "boxes" },
+      { "name": "Canned Tomatoes", "qty": 1, "unit": "cans" },
+      { "name": "Dried Basil", "qty": 1, "unit": "jars" },
+      { "name": "Garlic", "qty": 2, "unit": "bulbs" },
+      { "name": "Olive Oil", "qty": 1, "unit": "bottles" }
+    ]
+  },
+  {
+    "id": "recipe-veggie-fried-rice",
+    "title": "Vegetable Fried Rice",
+    "minutes": 25,
+    "tags": ["rice", "quick", "uses-leftovers"],
+    "ingredients": [
+      { "name": "Jasmine Rice", "qty": 1, "unit": "bags" },
+      { "name": "Eggs", "qty": 1, "unit": "dozen" },
+      { "name": "Frozen Peas", "qty": 1, "unit": "bags" },
+      { "name": "Carrots", "qty": 1, "unit": "bunches" },
+      { "name": "Soy Sauce", "qty": 1, "unit": "bottles" },
+      { "name": "Onions", "qty": 1, "unit": "bag" }
+    ]
+  },
+  {
+    "id": "recipe-cheesy-potato-bake",
+    "title": "Cheesy Potato Bake",
+    "minutes": 55,
+    "tags": ["bake", "comfort-food"],
+    "ingredients": [
+      { "name": "Potatoes", "qty": 1, "unit": "bag" },
+      { "name": "Cheddar Cheese", "qty": 1, "unit": "blocks" },
+      { "name": "Butter", "qty": 1, "unit": "blocks" },
+      { "name": "Whole Milk", "qty": 1, "unit": "cartons" },
+      { "name": "Onions", "qty": 1, "unit": "bag" }
+    ]
+  },
+  {
+    "id": "recipe-honey-oat-porridge",
+    "title": "Honey Oat Porridge",
+    "minutes": 10,
+    "tags": ["breakfast", "quick"],
+    "ingredients": [
+      { "name": "Rolled Oats", "qty": 1, "unit": "bags" },
+      { "name": "Whole Milk", "qty": 1, "unit": "cartons" },
+      { "name": "Honey", "qty": 1, "unit": "jars" }
+    ]
+  },
+  {
+    "id": "recipe-sourdough-tomato-bruschetta",
+    "title": "Sourdough Tomato Bruschetta",
+    "minutes": 15,
+    "tags": ["appetizer", "quick", "uses-expiring"],
+    "ingredients": [
+      { "name": "Sourdough Bread", "qty": 1, "unit": "loaves" },
+      { "name": "Canned Tomatoes", "qty": 1, "unit": "cans" },
+      { "name": "Garlic", "qty": 1, "unit": "bulbs" },
+      { "name": "Olive Oil", "qty": 1, "unit": "bottles" },
+      { "name": "Dried Basil", "qty": 1, "unit": "jars" }
+    ]
+  },
+  {
+    "id": "recipe-greek-yogurt-flatbread",
+    "title": "Greek Yogurt Flatbread",
+    "minutes": 30,
+    "tags": ["bread", "uses-expiring"],
+    "ingredients": [
+      { "name": "Greek Yogurt", "qty": 1, "unit": "tubs" },
+      { "name": "All-Purpose Flour", "qty": 1, "unit": "bags" },
+      { "name": "Sea Salt", "qty": 1, "unit": "boxes" },
+      { "name": "Olive Oil", "qty": 1, "unit": "bottles" }
+    ]
+  },
+  {
+    "id": "recipe-peanut-butter-oat-bites",
+    "title": "No-Bake Peanut Butter Oat Bites",
+    "minutes": 15,
+    "tags": ["snack", "no-cook"],
+    "ingredients": [
+      { "name": "Rolled Oats", "qty": 1, "unit": "bags" },
+      { "name": "Peanut Butter", "qty": 1, "unit": "jars" },
+      { "name": "Honey", "qty": 1, "unit": "jars" },
+      { "name": "White Sugar", "qty": 1, "unit": "bags" }
+    ]
+  }
+]

@@ -1,11 +1,24 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { z } from "zod";
 import type { CatalogMeta } from "../../catalog/catalogMeta";
+import { createCatalogValidator } from "../../catalog/catalogMeta";
 import type { IntentResult } from "../../contracts/intent";
-import type { SurfacePatch, SurfaceState } from "../../contracts/surface";
+import type { SurfacePatch, SurfaceState, Rung } from "../../contracts/surface";
+import type { Layout } from "../../contracts/layout";
+import type { ProseBlock } from "../../contracts/frame";
 import type { AnyTool } from "../../contracts/tool";
+import { applyBatch } from "../../surface/reducer";
 import { ANTHROPIC_MODELS, resolveThinking } from "../models";
-import { COMPOSE_TOOL_NAME, composeToolInputSchemaFor, composeToolJsonSchemaFor, toSurfacePatch } from "./patchSchema";
+import {
+  COMPOSE_TOOL_NAME,
+  composeToolInputSchemaFor,
+  composeToolInputSchemaForCard,
+  composeToolJsonSchemaFor,
+  composeToolJsonSchemaForCard,
+  toSurfacePatch,
+  type PatchWire,
+} from "./patchSchema";
+import { PROSE_TOOL_NAME, proseToolInputSchema, proseToolJsonSchema, toProseBlocks } from "./proseSchema";
 import { toStrictJsonSchema } from "./jsonSchema";
 import { PatchStreamScanner } from "./incrementalPatches";
 import { buildSystemPrompt, buildUserMessage } from "./prompt";
@@ -20,6 +33,14 @@ import { buildSystemPrompt, buildUserMessage } from "./prompt";
  * A manual loop, not the SDK's beta tool runner: this milestone needs a
  * custom NDJSON transport (`ndjsonStream`) and per-delta `input_json_delta`
  * consumption for skeleton preview, which the tool runner does not expose.
+ *
+ * M2: `rung` (the EFFECTIVE rung — `dino.ts`'s `turn()` already applied the
+ * confidence gate before calling this) picks which ONE emit tool is
+ * offered — `emit_prose` for `text`, `emit_surface_patches` for
+ * `card`/`takeover` — restoring the structural two-tool split M1 collapsed
+ * (`Docs/07-m1-boundary.md`). `card` additionally gets a STRUCTURALLY
+ * narrower patch grammar (`composeToolJsonSchemaForCard`) with no
+ * `removeComponent`/`moveComponent`/`setMode` variant to call at all.
  */
 export const LIMITS = {
   maxIterations: 4,
@@ -36,7 +57,14 @@ export type ComposeFailureReason =
   | "truncated"
   | "no_tool_call"
   | "tool_budget_exhausted"
-  | "invalid_response";
+  | "invalid_response"
+  /** M2: a `card`-rung batch targeted a non-`cardTarget` slot, or any
+   *  rung's batch named a `slot` outside `principles.layout.regions` or a
+   *  `type` outside that region's `allow` list. Checked post-hoc against
+   *  the SAME `PatchValidator` the client uses, so the server catches it
+   *  before ever streaming it down (`Docs/06-runtime-design.md`, "The
+   *  three-rung gate, wired"). */
+  | "rung_restricted";
 
 export type ComposeFrame<I extends string = string> =
   | { kind: "tool_call"; name: string; input: unknown }
@@ -45,16 +73,23 @@ export type ComposeFrame<I extends string = string> =
   /** A progressive, best-effort preview — NEVER committed to history. Only
    *  the final `"patches"` frame is authoritative. */
   | { kind: "skeleton"; patches: SurfacePatch<I>[] }
+  /** Rung `text`: the canvas is untouched; `dino.ts`'s `turn()` forwards
+   *  this straight through, never rewriting it into `"offer"`. */
+  | { kind: "prose"; blocks: ProseBlock[] }
   | { kind: "patches"; patches: SurfacePatch<I>[] }
   | { kind: "failure"; reason: ComposeFailureReason; detail: string };
 
 export interface ComposeLoopInput<I extends string> {
   intent: IntentResult<I>;
+  /** The EFFECTIVE rung, after `dino.ts`'s `turn()` already applied
+   *  `gate()` — may be `"text"` even when `intent.rung.choice` was
+   *  classified `"card"`/`"takeover"` (confidence can only suppress). */
+  rung: Rung;
   state: SurfaceState<I> | null;
   catalog: CatalogMeta<I>;
   intentSchema: z.ZodType<I>;
   principles: { voice: string };
-  regions: readonly string[];
+  layout: Layout;
   /** Already scope-narrowed by the caller (resolver scope classification
    *  narrows the fetch-tool list; a hesitant scope narrows nothing — see
    *  `dino.ts`'s `turn()`). */
@@ -64,10 +99,58 @@ export interface ComposeLoopInput<I extends string> {
   fetchImpl?: typeof fetch;
 }
 
+function cardTargetRegionName(layout: Layout): string | undefined {
+  return Object.entries(layout.regions).find(([, spec]) => spec.cardTarget)?.[0];
+}
+
+/**
+ * Post-hoc, defense-in-depth check the model's emitted batch actually
+ * structurally applies — general `slot`/`allow` region membership (ALL
+ * rungs, via `PatchValidator.validateSlot`) plus, for `card`, that every
+ * touched component sits in the declared `cardTarget` region. Never mutates
+ * real state: `applyBatch` is run against the turn's own `state` purely to
+ * get its verdict, and the result is discarded either way — `dino.ts`'s
+ * caller (`DinoProvider`) does the REAL, persisted apply.
+ */
+function validateEmittedPatches<I extends string>(
+  patches: readonly SurfacePatch<I>[],
+  rung: Rung,
+  state: SurfaceState<I> | null,
+  catalog: CatalogMeta<I>,
+  layout: Layout,
+): { ok: true } | { ok: false; error: string } {
+  if (rung === "card") {
+    const cardTarget = cardTargetRegionName(layout);
+    for (const patch of patches) {
+      if (patch.op === "addComponent") {
+        const slot = patch.component.slot ?? layout.default;
+        if (!cardTarget || slot !== cardTarget) {
+          return { ok: false, error: `card rung may only addComponent into the cardTarget region ("${cardTarget ?? "none declared"}"), got slot "${slot}"` };
+        }
+      }
+      if (patch.op === "updateProps" && state) {
+        const existing = state.components[patch.id];
+        const slot = existing?.slot ?? layout.default;
+        if (existing && (!cardTarget || slot !== cardTarget)) {
+          return { ok: false, error: `card rung may only updateProps within the cardTarget region ("${cardTarget ?? "none declared"}"), component "${patch.id}" is in "${slot}"` };
+        }
+      }
+    }
+  }
+
+  if (!state) return { ok: true }; // nothing to structurally validate against yet (first-ever turn).
+
+  const validator = createCatalogValidator(catalog, layout);
+  const result = applyBatch(state, patches, validator);
+  if (!result.ok) return { ok: false, error: result.error };
+  return { ok: true };
+}
+
 /**
  * Runs the bounded tool loop for one turn. Yields progress frames and ends
- * with exactly one of `"patches"` (success) or `"failure"` (a typed,
- * never-thrown failure — ADR 0002's discipline applied to the composer).
+ * with exactly one of `"prose"`/`"patches"` (success) or `"failure"` (a
+ * typed, never-thrown failure — ADR 0002's discipline applied to the
+ * composer).
  */
 export async function* composeLoop<I extends string>(input: ComposeLoopInput<I>): AsyncGenerator<ComposeFrame<I>> {
   if (!input.apiKey || input.apiKey.trim() === "") {
@@ -91,18 +174,25 @@ export async function* composeLoop<I extends string>(input: ComposeLoopInput<I>)
     ...(input.fetchImpl ? { fetch: input.fetchImpl } : {}),
   });
 
+  const isText = input.rung === "text";
+  const isCard = input.rung === "card";
+  const emitToolName = isText ? PROSE_TOOL_NAME : COMPOSE_TOOL_NAME;
   const emitTool: Anthropic.Tool = {
-    name: COMPOSE_TOOL_NAME,
-    description: "Emit the SurfacePatch[] batch that applies this turn's changes to the surface, as one atomic batch.",
-    input_schema: composeToolJsonSchemaFor(input.intentSchema) as Anthropic.Tool.InputSchema,
+    name: emitToolName,
+    description: isText
+      ? "Emit the prose answer for this turn — blocks of heading/paragraph/list content, with per-span source citations."
+      : "Emit the SurfacePatch[] batch that applies this turn's changes to the surface, as one atomic batch.",
+    input_schema: (isText
+      ? proseToolJsonSchema()
+      : isCard
+        ? composeToolJsonSchemaForCard()
+        : composeToolJsonSchemaFor(input.intentSchema)) as Anthropic.Tool.InputSchema,
     strict: true,
-    // On the emit tool only (never the fetch tools) — lets the skeleton
-    // scanner see `input_json_delta` chunks as they're generated instead
-    // of one buffered burst at the end. The server no longer validates the
-    // input under this flag, so the client must: `composeToolInputSchema`
-    // below re-validates the accumulated input from `finalMessage()`
-    // regardless of what the incremental scan saw.
-    eager_input_streaming: true,
+    // On the patches emit tool only — lets the skeleton scanner see
+    // `input_json_delta` chunks as they're generated instead of one
+    // buffered burst at the end. Prose has no skeleton preview (nothing to
+    // progressively render onto a canvas it isn't touching).
+    ...(isText ? {} : { eager_input_streaming: true }),
   };
   const fetchToolDefs: Anthropic.Tool[] = input.tools.map((tool) => ({
     name: tool.name,
@@ -117,11 +207,11 @@ export async function* composeLoop<I extends string>(input: ComposeLoopInput<I>)
     principles: input.principles,
     intent: input.intent.mode.choice,
     tools: input.tools,
-    regions: input.regions,
+    layout: input.layout,
+    rung: input.rung,
   });
 
   const messages: Anthropic.MessageParam[] = [{ role: "user", content: buildUserMessage({ intent: input.intent, state: input.state }) }];
-  const composeToolInputSchema = composeToolInputSchemaFor(input.intentSchema);
   const thinking = resolveThinking(modelOption);
 
   let toolErrorCount = 0;
@@ -153,15 +243,15 @@ export async function* composeLoop<I extends string>(input: ComposeLoopInput<I>)
       output_config: { effort: "medium" },
     });
 
-    const scanner = new PatchStreamScanner(input.intentSchema);
+    const scanner = isText ? null : new PatchStreamScanner(input.intentSchema);
     let emitBlockIndex: number | null = null;
 
     try {
       for await (const event of stream) {
-        if (event.type === "content_block_start" && event.content_block.type === "tool_use" && event.content_block.name === COMPOSE_TOOL_NAME) {
+        if (event.type === "content_block_start" && event.content_block.type === "tool_use" && event.content_block.name === emitToolName) {
           emitBlockIndex = event.index;
         }
-        if (event.type === "content_block_delta" && event.delta.type === "input_json_delta" && event.index === emitBlockIndex) {
+        if (scanner && event.type === "content_block_delta" && event.delta.type === "input_json_delta" && event.index === emitBlockIndex) {
           const partial = scanner.push(event.delta.partial_json);
           if (partial.length > 0) yield { kind: "skeleton", patches: partial };
         }
@@ -194,12 +284,34 @@ export async function* composeLoop<I extends string>(input: ComposeLoopInput<I>)
       return;
     }
 
-    const emitBlock = toolUseBlocks.find((b) => b.name === COMPOSE_TOOL_NAME);
+    const emitBlock = toolUseBlocks.find((b) => b.name === emitToolName);
     if (emitBlock) {
+      if (isText) {
+        let blocks: ProseBlock[];
+        try {
+          const parsed = proseToolInputSchema.parse(emitBlock.input);
+          blocks = toProseBlocks(parsed);
+        } catch (err) {
+          yield {
+            kind: "failure",
+            reason: "invalid_response",
+            detail: `the model's tool call did not match the prose schema: ${err instanceof Error ? err.message : String(err)}`,
+          };
+          return;
+        }
+        yield { kind: "prose", blocks };
+        return;
+      }
+
       let patches: SurfacePatch<I>[];
       try {
-        const parsed = composeToolInputSchema.parse(emitBlock.input);
-        patches = parsed.patches.map((p) => toSurfacePatch(p as never));
+        if (isCard) {
+          const parsed = composeToolInputSchemaForCard().parse(emitBlock.input);
+          patches = parsed.patches.map((p) => toSurfacePatch<I>(p as PatchWire<I>));
+        } else {
+          const parsed = composeToolInputSchemaFor(input.intentSchema).parse(emitBlock.input);
+          patches = parsed.patches.map((p) => toSurfacePatch(p as never));
+        }
       } catch (err) {
         yield {
           kind: "failure",
@@ -208,6 +320,13 @@ export async function* composeLoop<I extends string>(input: ComposeLoopInput<I>)
         };
         return;
       }
+
+      const validated = validateEmittedPatches(patches, input.rung, input.state, input.catalog, input.layout);
+      if (!validated.ok) {
+        yield { kind: "failure", reason: "rung_restricted", detail: validated.error };
+        return;
+      }
+
       yield { kind: "patches", patches };
       return;
     }
@@ -216,7 +335,7 @@ export async function* composeLoop<I extends string>(input: ComposeLoopInput<I>)
       yield {
         kind: "failure",
         reason: "no_tool_call",
-        detail: `the model responded without calling "${COMPOSE_TOOL_NAME}" — tool_choice is "auto", so this can happen; there is no fallback.`,
+        detail: `the model responded without calling "${emitToolName}" — tool_choice is "auto", so this can happen; there is no fallback.`,
       };
       return;
     }
@@ -278,6 +397,6 @@ export async function* composeLoop<I extends string>(input: ComposeLoopInput<I>)
   yield {
     kind: "failure",
     reason: "tool_budget_exhausted",
-    detail: `exceeded ${LIMITS.maxIterations} iterations without the model calling "${COMPOSE_TOOL_NAME}"`,
+    detail: `exceeded ${LIMITS.maxIterations} iterations without the model calling "${emitToolName}"`,
   };
 }

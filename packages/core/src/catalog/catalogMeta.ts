@@ -1,4 +1,5 @@
 import type { ComponentMeta, PatchValidator } from "../contracts/component";
+import type { Layout } from "../contracts/layout";
 
 /**
  * A lookup over `ComponentMeta` entries, generic over the developer's intent
@@ -48,8 +49,14 @@ export function createCatalogMeta<I extends string = string>(
  * `PropsSchemaLookup`, now expressed directly against `CatalogMeta` since
  * this package no longer has two parallel catalog types (server-safe meta
  * vs. render-carrying spec) to bridge between.
+ *
+ * `layout`, when given, wires `validateSlot` — the M2 declared-region
+ * enforcement (`Docs/06-runtime-design.md`, "Fixing the four smells").
+ * Omitted, the returned validator has no opinion on `slot` at all (M1
+ * behavior, and what the property tests in `packages/core/src/surface`
+ * still exercise).
  */
-export function createCatalogValidator<I extends string = string>(catalog: CatalogMeta<I>): PatchValidator {
+export function createCatalogValidator<I extends string = string>(catalog: CatalogMeta<I>, layout?: Layout): PatchValidator {
   return {
     validateProps(type, props) {
       const spec = catalog.get(type);
@@ -57,5 +64,21 @@ export function createCatalogValidator<I extends string = string>(catalog: Catal
       const result = spec.propsSchema.safeParse(props);
       return result.success ? { ok: true } : { ok: false, error: result.error.message };
     },
+    validateSlot: layout
+      ? (type, slot) => {
+          const regionKey = slot ?? layout.default;
+          const region = layout.regions[regionKey];
+          if (!region) {
+            return { ok: false, error: `region "${regionKey}" is not declared in principles.layout.regions` };
+          }
+          if (region.allow && !region.allow.includes(type)) {
+            return {
+              ok: false,
+              error: `component type "${type}" is not allowed in region "${regionKey}" (allow: ${region.allow.join(", ")})`,
+            };
+          }
+          return { ok: true };
+        }
+      : undefined,
   };
 }

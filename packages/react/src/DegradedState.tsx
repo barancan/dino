@@ -54,6 +54,10 @@ const REASON_COPY: Record<TurnFailureReason, { title: string; body: string }> = 
     title: "Too many steps",
     body: "This turn needed more tool calls or hit more errors than its budget allows. Try a narrower request.",
   },
+  rung_restricted: {
+    title: "Couldn't apply that safely",
+    body: "The change this turn produced didn't fit where it was allowed to go. The canvas wasn't touched — try rephrasing.",
+  },
 };
 
 export function DegradedState({ reason, detail }: { reason: TurnFailureReason; detail?: string }) {

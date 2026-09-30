@@ -12,7 +12,10 @@ import {
   submitExternalBatch,
   type ComponentId,
   type InputEvent,
+  type Layout,
+  type ProseBlock,
   type RenderContext,
+  type ResolveOutcome,
   type SurfaceHistory,
   type SurfacePatch,
   type SurfaceState,
@@ -29,17 +32,31 @@ import type { ReactCatalog } from "./catalog";
  * history, the interaction-freeze queue, the manipulation dispatcher, and
  * the transcript — now driven by ONE `client.turn()` NDJSON stream instead
  * of two separate `/api/resolve` + `/api/compose` fetches.
+ *
+ * M2 ADDITIONS: `layout` (declared regions — needed for the engine's
+ * `validateSlot`, same as `catalog` feeds `validateProps`); handling for
+ * the `"prose"` frame (rendered in the transcript, canvas untouched) and
+ * the `"offer"` frame (rendered with apply/dismiss — `applyOffer` routes
+ * through the SAME `drainOrQueue` path as any other patch batch, so the
+ * interaction-freeze queue is never bypassed by an accepted offer); and
+ * `useDinoIntent()` (left out of M1's scope — the data it needs,
+ * `ResolveOutcome<I>` per turn, already existed via the `"resolve"` frame,
+ * it just wasn't retained on `TranscriptTurn` until now).
  */
 export interface TranscriptTurn<I extends string> {
   id: string;
   label: string;
-  status: "resolving" | "composing" | "done" | "failed";
+  status: "resolving" | "composing" | "done" | "failed" | "offered" | "dismissed";
+  outcome?: ResolveOutcome<I>;
   failure?: { reason: TurnFailureReason; detail: string };
+  prose?: { blocks: ProseBlock[] };
+  offer?: { patches: SurfacePatch<I>[] };
 }
 
 export interface DinoContextValue<I extends string> {
   state: SurfaceState<I>;
   catalog: ReactCatalog<I>;
+  layout: Layout;
   transcript: TranscriptTurn<I>[];
   /** Enters an utterance as this turn's `InputEvent`. */
   submitUtterance: (text: string) => void;
@@ -49,6 +66,13 @@ export interface DinoContextValue<I extends string> {
   /** What a host wires `ExternalChange.patches` to — the SAME primitive as
    *  a user manipulation, routed through the same interaction-freeze queue. */
   pushExternal: (patches: SurfacePatch<I>[]) => void;
+  /** Accepts an offered view (a turn with `status === "offered"`) — applies
+   *  its patches through the SAME freeze-queue path as any other batch,
+   *  never a shortcut. A no-op if the turn isn't currently offered. */
+  applyOffer: (turnId: string) => void;
+  /** Declines an offered view — the canvas stays exactly as it was; the
+   *  patches are discarded, never applied. */
+  dismissOffer: (turnId: string) => void;
 }
 
 const DinoContext = createContext<DinoContextValue<never> | null>(null);
@@ -57,13 +81,19 @@ export interface DinoProviderProps<I extends string> {
   client: DinoClient<I>;
   initialState: SurfaceState<I>;
   catalog: ReactCatalog<I>;
+  /** Declared regions — required, same as `catalog`: the engine's
+   *  `validateSlot` (wired below) and `DinoSurface`'s default renderer both
+   *  need it. Pass the SAME `Layout` object `principles.layout` uses on the
+   *  server (plain shared data, e.g. a `dino.layout.ts` both configs
+   *  import — no secret in it). */
+  layout: Layout;
   children: ReactNode;
 }
 
 const RECENT_INTENTS_MAX = 3;
 
-export function DinoProvider<I extends string>({ client, initialState, catalog, children }: DinoProviderProps<I>) {
-  const validator = useMemo(() => createCatalogValidator(catalog), [catalog]);
+export function DinoProvider<I extends string>({ client, initialState, catalog, layout, children }: DinoProviderProps<I>) {
+  const validator = useMemo(() => createCatalogValidator(catalog, layout), [catalog, layout]);
   // The engine (packages/core/src/surface) is generic over `I` end to end, so
   // history.state is SurfaceState<I> with no narrowing needed anywhere below.
   const [history, setHistory] = useState<SurfaceHistory<I>>(() => createHistory<I>(initialState));
@@ -74,9 +104,10 @@ export function DinoProvider<I extends string>({ client, initialState, catalog, 
   const applyNow = useCallback(
     (patches: readonly SurfacePatch<I>[]) => {
       setHistory((h) => {
-        // A rejected batch (unknown id, schema-invalid props) never reaches
-        // the renderer — `commit` returns the ORIGINAL history unchanged,
-        // the surface engine's own atomicity guarantee.
+        // A rejected batch (unknown id, schema-invalid props, a `slot`
+        // outside a declared region) never reaches the renderer — `commit`
+        // returns the ORIGINAL history unchanged, the surface engine's own
+        // atomicity guarantee.
         const result = commit(h, patches, validator);
         return result.ok ? result.history : h;
       });
@@ -115,12 +146,23 @@ export function DinoProvider<I extends string>({ client, initialState, catalog, 
               if (!isIntentFailure(frame.outcome)) {
                 recentRef.current = [...recentRef.current, frame.outcome.mode.choice].slice(-RECENT_INTENTS_MAX);
               }
-              setTranscript((t) => t.map((turn) => (turn.id === turnId ? { ...turn, status: "composing" as const } : turn)));
+              setTranscript((t) => t.map((turn) => (turn.id === turnId ? { ...turn, status: "composing" as const, outcome: frame.outcome } : turn)));
               break;
             }
             case "patches": {
               drainOrQueue(frame.patches);
               setTranscript((t) => t.map((turn) => (turn.id === turnId ? { ...turn, status: "done" as const } : turn)));
+              break;
+            }
+            case "prose": {
+              // Rung "text" — the canvas is NOT touched; the answer lives
+              // only in the transcript.
+              setTranscript((t) => t.map((turn) => (turn.id === turnId ? { ...turn, status: "done" as const, prose: { blocks: frame.blocks } } : turn)));
+              break;
+            }
+            case "offer": {
+              // Confidence in the offer band: render, don't apply.
+              setTranscript((t) => t.map((turn) => (turn.id === turnId ? { ...turn, status: "offered" as const, offer: { patches: frame.patches } } : turn)));
               break;
             }
             case "failure": {
@@ -132,7 +174,7 @@ export function DinoProvider<I extends string>({ client, initialState, catalog, 
               break;
             }
             // tool_call/tool_result/tool_error/skeleton: progress frames
-            // `DinoComposer`'s minimal M1 UI doesn't surface individually —
+            // `DinoComposer`'s minimal UI doesn't surface individually —
             // the seam (this switch already exhausts `TurnFrame["kind"]`)
             // is here for a richer composer to hook into later.
             default:
@@ -178,9 +220,27 @@ export function DinoProvider<I extends string>({ client, initialState, catalog, 
 
   const pushExternal = useCallback((patches: SurfacePatch<I>[]) => drainOrQueue(patches), [drainOrQueue]);
 
+  const applyOffer = useCallback(
+    (turnId: string) => {
+      setTranscript((t) => {
+        const turn = t.find((x) => x.id === turnId);
+        if (!turn || turn.status !== "offered" || !turn.offer) return t;
+        // Same queue as any other patch batch — an accepted offer is never
+        // a shortcut around the interaction freeze.
+        drainOrQueue(turn.offer.patches);
+        return t.map((x) => (x.id === turnId ? { ...x, status: "done" as const } : x));
+      });
+    },
+    [drainOrQueue],
+  );
+
+  const dismissOffer = useCallback((turnId: string) => {
+    setTranscript((t) => t.map((x) => (x.id === turnId && x.status === "offered" ? { ...x, status: "dismissed" as const } : x)));
+  }, []);
+
   const value = useMemo<DinoContextValue<I>>(
-    () => ({ state: history.state, catalog, transcript, submitUtterance, makeContext, pushExternal }),
-    [history.state, catalog, transcript, submitUtterance, makeContext, pushExternal],
+    () => ({ state: history.state, catalog, layout, transcript, submitUtterance, makeContext, pushExternal, applyOffer, dismissOffer }),
+    [history.state, catalog, layout, transcript, submitUtterance, makeContext, pushExternal, applyOffer, dismissOffer],
   );
 
   return <DinoContext.Provider value={value as unknown as DinoContextValue<never>}>{children}</DinoContext.Provider>;
@@ -193,4 +253,18 @@ export function useDino<I extends string = string>(): DinoContextValue<I> {
   const value = useContext(DinoContext);
   if (!value) throw new Error("useDino() must be called within a <DinoProvider>");
   return value as unknown as DinoContextValue<I>;
+}
+
+/** The most recent turn's classification — `null` before any turn has
+ *  resolved. Left out of M1's scope (`Docs/07-m1-boundary.md`); the data
+ *  was always reachable via `useDino().transcript`'s `"resolve"` frame, this
+ *  just names the common case directly instead of every consumer re-deriving
+ *  "the last turn with an outcome" by hand. */
+export function useDinoIntent<I extends string = string>(): ResolveOutcome<I> | null {
+  const { transcript } = useDino<I>();
+  for (let i = transcript.length - 1; i >= 0; i--) {
+    const outcome = transcript[i]?.outcome;
+    if (outcome) return outcome;
+  }
+  return null;
 }

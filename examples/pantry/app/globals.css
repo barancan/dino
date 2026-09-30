@@ -1,0 +1,37 @@
+/* Example-owned styles only — everything shared lives in
+   @dino/react/theme.css. Plain CSS, no Tailwind (this app has no Tailwind
+   pipeline; see Docs/06-runtime-design.md, "Fixing the four smells"). */
+
+body {
+  margin: 0;
+  background: var(--dino-color-background);
+  color: var(--dino-color-content-primary);
+}
+
+main {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: calc(var(--dino-spacing-unit) * 8) calc(var(--dino-spacing-unit) * 6);
+}
+
+.pantry-table-wrapper {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--dino-spacing-unit) * 3);
+}
+
+.pantry-plan-meals-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--dino-spacing-unit) * 2);
+}
+
+.pantry-plan-meals-button {
+  border-radius: var(--dino-radius-pill);
+  border: 1px solid var(--dino-color-border);
+  background: var(--dino-color-surface-secondary);
+  color: var(--dino-color-content-secondary);
+  padding: calc(var(--dino-spacing-unit) * 1) calc(var(--dino-spacing-unit) * 3);
+  font-size: 0.75rem;
+  cursor: pointer;
+}

@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { CatalogMeta } from "../catalog/catalogMeta";
 import { createCatalogValidator } from "../catalog/catalogMeta";
 import { ndjsonStream } from "../runtime/ndjson";
+import { gate, DEFAULT_ESCALATION, type EscalationThresholds } from "../runtime/confidenceGate";
 import {
   inputEventSchema,
   isIntentFailure,
@@ -12,8 +13,10 @@ import {
   type ResolveOutcome,
   type TurnFrame,
   type TurnFailureReason,
+  type Rung,
 } from "../contracts";
 import type { SurfaceState } from "../contracts/surface";
+import type { Layout } from "../contracts/layout";
 import type { AnyTool } from "../contracts/tool";
 import type { PatchValidator } from "../contracts/component";
 import { createJevCaller, resolveIntent, NO_SCOPE, DEFAULT_THRESHOLDS, type ThresholdConfig } from "./resolver";
@@ -31,20 +34,49 @@ export interface ModelConfig {
   model: string;
   /** Test/interception seam — mirrors `createJevCaller`'s own
    *  `options.fetch` and `DinoClient`'s `fetch?`. Never required for normal
-   *  use; this is how the M1 integration test drives a real
+   *  use; this is how the integration tests drive a real
    *  `@anthropic-ai/sdk` client and a real `TypeSafeClient` against a fake
    *  HTTP transport instead of a hand-rolled mock of either SDK. */
   fetch?: typeof fetch;
 }
 
+/**
+ * M2: `layout` and `escalation` are now REAL, required config — this is
+ * `DinoConfig`'s shape as of the milestone that's supposed to freeze it at
+ * M3 (ADR 0008; see `dino.types.test.ts`'s `expectTypeOf` pin). `layout` was
+ * optional placeholder in M1 ("M1 supports exactly one region"); M2 builds
+ * the declared-region enforcement the design calls for, so there is no
+ * longer a sensible default to fall back to silently — a developer who
+ * wants ONE region still declares it explicitly (`{ regions: { main: {
+ * kind: "stack" } }, default: "main" }`), same discipline as `intents`
+ * never having an implicit default.
+ */
 export interface DinoPrinciples {
   voice: string;
-  /** M1 supports exactly one region ("main" by convention if omitted) —
-   *  declared multi-region layout and `allow` enforcement are M2 scope
-   *  (`Docs/06-runtime-design.md` milestone table). The field exists now so
-   *  the seam is in the config shape from the start. */
-  layout?: { regions: Record<string, { kind: string; allow?: readonly string[] }> };
+  layout: Layout;
+  /** The three-rung gate's policy — `takeoverMinConfidence` gates `"take"`
+   *  (apply immediately), `offerMinConfidence` gates `"offer"` (render,
+   *  don't apply, until the user accepts). Below `offerMinConfidence` the
+   *  turn stays on rung `text` regardless of the classified rung —
+   *  confidence can only suppress, never promote
+   *  (`Docs/06-runtime-design.md`, "The three-rung gate, wired"). */
+  escalation: EscalationThresholds;
+  /** Accepted, not yet enforced anywhere — the seam from the design's
+   *  "developer's first 30 lines" example is kept in the config shape;
+   *  nothing is built behind it this milestone (out of scope, same
+   *  "declared but inert" treatment M1 gave `layout`/`thresholds`). */
+  density?: "comfortable" | "compact";
   thresholds?: ThresholdConfig;
+}
+
+/** Passed to `DinoConfig.coldStart` — deliberately narrow: just enough to
+ *  call a fetch tool directly and consult the catalog. NOT a `Dino<I>`
+ *  instance (that would be circular — cold start runs as PART of building
+ *  one) and never a model/classifier caller, so "deterministic, no model,
+ *  no classifier call" is true by construction, not by discipline. */
+export interface ColdStartContext<I extends string> {
+  tools: readonly AnyTool[];
+  catalog: CatalogMeta<I>;
 }
 
 export interface DinoConfig<I extends string> {
@@ -56,6 +88,13 @@ export interface DinoConfig<I extends string> {
   };
   tools: readonly AnyTool[];
   principles: DinoPrinciples;
+  /** Deterministic, no model, no classifier call — the riskiest screen in
+   *  an ambient product (the very first thing shown, before any user
+   *  input) gets no inference in its path at all. Absent means
+   *  `dino.coldStart()` resolves `null`; the host supplies its own initial
+   *  `SurfaceState` in that case (`Docs/06-runtime-design.md`, "Cold
+   *  start"). */
+  coldStart?: (ctx: ColdStartContext<I>) => Promise<SurfaceState<I> | null>;
 }
 
 export interface HealthStatus {
@@ -65,11 +104,10 @@ export interface HealthStatus {
 
 export interface Dino<I extends string> {
   resolve(event: InputEvent, state: SurfaceState<I> | null, recent: readonly I[]): Promise<ResolveOutcome<I>>;
-  /** One turn: resolve -> scope pre-selection -> the bounded composer tool
-   *  loop, as one stream. What `DinoProvider` calls. */
+  /** One turn: resolve -> the confidence gate -> scope pre-selection -> the
+   *  bounded composer tool loop, as one stream. What `DinoProvider` calls. */
   turn(event: InputEvent, state: SurfaceState<I> | null, recent: readonly I[]): AsyncGenerator<TurnFrame<I>>;
-  /** Deferred to M2 (`Docs/06-runtime-design.md` milestone table) — the
-   *  seam is kept (the field exists, typed), nothing is built behind it. */
+  /** Deterministic, no model, no classifier call — see `DinoConfig.coldStart`. */
   coldStart(): Promise<SurfaceState<I> | null>;
   intents: IntentSet<I>;
   catalog: CatalogMeta<I>;
@@ -103,12 +141,38 @@ function validateConfig<I extends string>(config: DinoConfig<I>): void {
     );
   }
 
-  // Declared-region `slot`/`allow` enforcement is M2 scope; this only
-  // checks that a developer-declared region set, if present, isn't
-  // nonsensical (empty) — the same "fail at boot" discipline as the checks
-  // above, without building the enforcement machinery itself yet.
-  if (config.principles.layout && Object.keys(config.principles.layout.regions).length === 0) {
+  // Declared-region enforcement (M2, `Docs/06-runtime-design.md`, "Fixing
+  // the four smells"): fail at boot, not at first request, same as every
+  // other check above.
+  const regionNames = Object.keys(config.principles.layout.regions);
+  if (regionNames.length === 0) {
     throw new Error("createDino: principles.layout.regions must declare at least one region");
+  }
+  if (!regionNames.includes(config.principles.layout.default)) {
+    throw new Error(
+      `createDino: principles.layout.default "${config.principles.layout.default}" is not a declared region (${regionNames.join(", ")})`,
+    );
+  }
+  const catalogTypes = new Set(config.catalog.list().map((m) => m.type));
+  for (const [name, region] of Object.entries(config.principles.layout.regions)) {
+    for (const type of region.allow ?? []) {
+      if (!catalogTypes.has(type)) {
+        throw new Error(`createDino: region "${name}" allows type "${type}", which is not in the catalog`);
+      }
+    }
+  }
+  // "Every catalog slot" — a ComponentMeta.slot that names a region this
+  // layout never declared.
+  for (const meta of config.catalog.list()) {
+    if (meta.slot !== undefined && !regionNames.includes(meta.slot)) {
+      throw new Error(
+        `createDino: catalog entry "${meta.type}" declares slot "${meta.slot}", which is not a declared region (${regionNames.join(", ")})`,
+      );
+    }
+  }
+  const cardTargets = regionNames.filter((n) => config.principles.layout.regions[n]!.cardTarget);
+  if (cardTargets.length > 1) {
+    throw new Error(`createDino: more than one region declares cardTarget: true (${cardTargets.join(", ")}) — ambiguous, a "card" turn needs exactly one`);
   }
 }
 
@@ -122,13 +186,14 @@ const turnRequestSchema = <I extends string>(intents: IntentSet<I>) =>
 export function createDino<I extends string>(config: DinoConfig<I>): Dino<I> {
   validateConfig(config);
 
-  const regions = config.principles.layout ? Object.keys(config.principles.layout.regions) : ["main"];
-  const validator = createCatalogValidator(config.catalog);
+  const layout = config.principles.layout;
+  const validator = createCatalogValidator(config.catalog, layout);
   const schemas = {
     state: surfaceStateSchemaFor(config.intents.schema),
     patch: surfacePatchSchemaFor(config.intents.schema),
   };
   const thresholds = config.principles.thresholds ?? DEFAULT_THRESHOLDS;
+  const escalation = config.principles.escalation ?? DEFAULT_ESCALATION;
 
   async function resolve(event: InputEvent, state: SurfaceState<I> | null, recent: readonly I[]): Promise<ResolveOutcome<I>> {
     return resolveIntent(event, state, recent, {
@@ -151,6 +216,13 @@ export function createDino<I extends string>(config: DinoConfig<I>): Dino<I> {
       return;
     }
 
+    // The three-rung gate: `principles.escalation` decides take/offer/text
+    // from `rung.confidence`. Confidence can only suppress a classified
+    // card/takeover DOWN to text, never promote text up.
+    const gated = gate(outcome, escalation);
+    const primary = gated.kind === "result" ? gated.result.primary : "text";
+    const effectiveRung: Rung = primary === "text" ? "text" : outcome.rung.choice;
+
     // Scope pre-selection: a confident scope narrows the fetch-tool list; a
     // hesitant one narrows nothing (Docs/06-runtime-design.md).
     const confidentScope = outcome.scope.confidence >= thresholds.scope.confidence && outcome.scope.choice !== NO_SCOPE;
@@ -159,25 +231,31 @@ export function createDino<I extends string>(config: DinoConfig<I>): Dino<I> {
 
     for await (const frame of composeLoop<I>({
       intent: outcome,
+      rung: effectiveRung,
       state,
       catalog: config.catalog,
       intentSchema: config.intents.schema,
       principles: { voice: config.principles.voice },
-      regions,
+      layout,
       tools: toolsForTurn,
       apiKey: config.models.composer.apiKey,
       model: config.models.composer.model,
       fetchImpl: config.models.composer.fetch,
     })) {
-      yield frame;
+      // Confidence in the OFFER band: the same patches, rendered as an
+      // offered view (apply/dismiss) instead of applied outright — never a
+      // different compose, just a different terminal frame kind.
+      if (frame.kind === "patches" && primary === "offer") {
+        yield { kind: "offer", patches: frame.patches };
+      } else {
+        yield frame;
+      }
     }
   }
 
   async function coldStart(): Promise<SurfaceState<I> | null> {
-    // Deferred to M2 — deterministic cold start needs `principles`-driven
-    // layout this milestone doesn't build. The seam exists; nothing is
-    // built behind it (Docs/06-runtime-design.md milestone table).
-    return null;
+    if (!config.coldStart) return null;
+    return config.coldStart({ tools: config.tools, catalog: config.catalog });
   }
 
   function health(): HealthStatus {
@@ -191,6 +269,10 @@ export function createDino<I extends string>(config: DinoConfig<I>): Dino<I> {
     const url = new URL(req.url);
     if (req.method === "GET" && url.pathname.endsWith("/health")) {
       return Response.json(health(), { status: 200 });
+    }
+    if (req.method === "GET" && url.pathname.endsWith("/cold-start")) {
+      const state = await coldStart();
+      return Response.json(state, { status: 200 });
     }
     if (req.method === "POST" && url.pathname.endsWith("/turn")) {
       let body: unknown;

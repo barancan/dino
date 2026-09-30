@@ -5,7 +5,17 @@
  * cross into `@dino/react`; nothing here is imported by anything under
  * `packages/react/src`.
  */
-export { createDino, type Dino, type DinoConfig, type ModelConfig, type DinoPrinciples, type TurnFrame, type TurnFailureReason, type HealthStatus } from "./dino";
+export {
+  createDino,
+  type Dino,
+  type DinoConfig,
+  type ModelConfig,
+  type DinoPrinciples,
+  type ColdStartContext,
+  type TurnFrame,
+  type TurnFailureReason,
+  type HealthStatus,
+} from "./dino";
 export { defineTool } from "./tool";
 export { ANTHROPIC_MODELS, resolveThinking, type ModelOption } from "./models";
 export * from "./resolver";

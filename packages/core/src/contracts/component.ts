@@ -66,6 +66,14 @@ export interface ComponentMeta<I extends string = string> {
    * blocklist that lived in a route handler. Default true.
    */
   composable?: boolean;
+  /**
+   * The declared region (`principles.layout.regions` key) this component
+   * type targets by default. Optional — most components don't need one.
+   * When `principles.layout` is configured, `createDino` validates this
+   * names a declared region at boot, throwing otherwise (M2,
+   * `Docs/06-runtime-design.md`, "Fixing the four smells").
+   */
+  slot?: string;
 }
 
 /**
@@ -74,4 +82,13 @@ export interface ComponentMeta<I extends string = string> {
  */
 export interface PatchValidator {
   validateProps(type: string, props: unknown): { ok: true } | { ok: false; error: string };
+  /**
+   * M2: declared-region enforcement. Optional — regions are opt-in at the
+   * engine level (property tests and any caller that doesn't care about
+   * layout can omit it). When present, the reducer (`surface/reducer.ts`)
+   * calls this for `addComponent` (and, defensively, `moveComponent`) to
+   * reject a `slot` that isn't a declared region, or a `type` outside that
+   * region's `allow` list.
+   */
+  validateSlot?(type: string, slot: string | undefined): { ok: true } | { ok: false; error: string };
 }

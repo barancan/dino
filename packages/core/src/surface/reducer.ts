@@ -33,6 +33,12 @@ function applyAddComponent<I extends string = string>(
   if (!validated.ok) {
     return err(`addComponent: invalid props for type "${patch.component.type}": ${validated.error}`);
   }
+  if (validator.validateSlot) {
+    const slotCheck = validator.validateSlot(patch.component.type, patch.component.slot);
+    if (!slotCheck.ok) {
+      return err(`addComponent: ${slotCheck.error}`);
+    }
+  }
 
   const components: Record<string, SurfaceComponent> = { ...state.components, [patch.id]: patch.component };
   if (patch.parent !== undefined) {
@@ -128,6 +134,7 @@ function applyUpdateProps<I extends string = string>(
 function applyMoveComponent<I extends string = string>(
   state: SurfaceState<I>,
   patch: Extract<SurfacePatch<I>, { op: "moveComponent" }>,
+  validator: PatchValidator,
 ): PatchResult<I> {
   const existing = state.components[patch.id];
   if (!existing) {
@@ -135,6 +142,16 @@ function applyMoveComponent<I extends string = string>(
   }
   if (patch.id === state.root) {
     return err(`moveComponent: cannot move the root component "${patch.id}"`);
+  }
+  // Defensive, not load-bearing: `moveComponent` never changes `slot`, so a
+  // component that was valid when added is still valid here — this only
+  // catches a `principles.layout` that changed out from under an already-
+  // placed component (region removed/renamed between deploys).
+  if (validator.validateSlot) {
+    const slotCheck = validator.validateSlot(existing.type, existing.slot);
+    if (!slotCheck.ok) {
+      return err(`moveComponent: ${slotCheck.error}`);
+    }
   }
   if (!Object.hasOwn(state.components, patch.parent)) {
     return err(`moveComponent: unknown parent component "${patch.parent}"`);
@@ -298,7 +315,7 @@ export function applyPatch<I extends string = string>(
     case "updateProps":
       return applyUpdateProps(state, p, validator);
     case "moveComponent":
-      return applyMoveComponent(state, p);
+      return applyMoveComponent(state, p, validator);
     case "updateData":
       return applyUpdateData(state, p);
     case "setMode":
