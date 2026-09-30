@@ -1,95 +1,101 @@
 # dino
 
-**A framework for intent-driven generative interfaces.**
+**A generative UI runtime.** You install it, supply your components, your intent
+taxonomy, your display principles, your models and your tools — and it drives your app's
+interface from what the user is trying to do.
 
-Most "generative UI" today works like this: a model calls a tool, a card is injected
-into the transcript, it scrolls away, it dies. That is a widget, not an interface.
+Three stages:
 
-dino is built on a different bet — that the workspace should reconfigure itself around
-what you are trying to do, and the conversation should be the control surface for it
-rather than the container of it.
+1. **Classify** — a typed sentence or a click on a generated element → a calibrated
+   classification over *your* intents plus an escalation rung. Cheap classifier, ~100ms,
+   no frontier model on the hot path.
+2. **Compose** — a frontier model picks from *your* component catalog and emits **patches**
+   against a persistent surface. It never regenerates the view.
+3. **Render** — a React binding walks the surface; live updates queue behind whatever the
+   user is touching; manipulations patch locally with no model call.
 
 ## The four principles
 
-1. **Manipulation is prompting.** A click on a generated element emits a structured
-   intent event with the same shape as a typed message. One input pipeline, not two.
-2. **The composer emits patches, not surfaces.** "Add a column" is a cheap diff, never
-   a regeneration.
-3. **Generating an interface is a cost, so gate it.** The hard problem is not generating
-   UI — it is deciding not to.
-4. **The library ratchets.** The model reaches for what exists before it invents. What it
-   does invent becomes a reviewed, permanent part of the library.
+1. **Manipulation is prompting.** A click emits the same `InputEvent` a sentence does. One
+   input pipeline, not two.
+2. **Patches, not surfaces.** "Narrow this table" is a diff against the table that exists.
+3. **Generating an interface is a cost, so gate it.** Most turns should stay in text. The
+   hard problem is deciding *not* to generate.
+4. **The library ratchets.** Reach for what exists before inventing; what gets invented is
+   promoted, not discarded. *(Direction; Tier 3 synthesis is deferred.)*
+
+## For developers
+
+```ts
+// dino.intents.ts — shared by client and server; pure data
+export const intents = defineIntents({
+  FIND:    "Find whether a specific item exists, by name or narrow filter.",
+  PLAN:    "Decide what to cook from what is on hand.",
+  RESTOCK: "Track what is running low or expiring.",
+});
+
+// dino.config.ts — server only; a client import fails at bundle time
+export const dino = createDino({ intents, catalog, models, tools, principles });
+
+// app/api/dino/[...path]/route.ts
+export const { GET, POST } = dino.handlers.next();
+
+// Workspace.tsx
+<DinoProvider client={createDinoClient({ endpoint: "/api/dino", intents, catalog })}>
+  <DinoSurface /><DinoComposer />
+</DinoProvider>
+```
+
+`I` — the union of your intent names — is inferred once from `defineIntents` and threaded
+through every type. An unhandled intent is a compile error. The full shape, with tools and
+principles, is in [`Docs/06-runtime-design.md`](Docs/06-runtime-design.md).
+
+## What is on `main`
+
+**M0 + M1**, verified rather than reported:
+
+- `@dino/core` is headless with zero React. Its `./server` subpath carries a
+  `"browser": null` export condition — a `"use client"` module importing `createDino`
+  fails the build with *Module not found*. Confirmed by building exactly that.
+- The patch engine is generic over your taxonomy end to end, invertible, atomic, and
+  fuzz-tested to byte-identical inverse recovery. 95.75% line coverage.
+- `@dino/react` renders in a host with **no Tailwind** — plain CSS over `--dino-*` variables.
+- `examples/pantry` is a kitchen pantry on local JSON — deliberately not the PM domain the
+  project started in. The thesis, as an integration test against the real SDKs over a fake
+  transport: *"do we have paprika"* composes a table through a fetch tool; *"only things
+  expiring this week"* **amends that same table** — `updateProps`/`updateData`, no
+  `removeComponent`, continuity `extend`.
+- 203 tests. Failures are values: a missing key streams a typed `not_configured` frame that
+  names the config field, never a throw and never a substituted provider.
+
+**Not built yet:** action tools and the approval gate (M3), the deterministic cold start and
+the 3-rung policy (M2), prose principles in the prompt and Tailwind-free primitives (M4), the
+eval package and `0.1.0` (M5). Each has its seam; nothing is stubbed behind it.
+
+**Not yet run against real keys.** Setting two env vars is the whole step:
+
+```bash
+pnpm install
+cd examples/pantry && cp .env.example .env.local   # TYPESAFE_API_KEY, ANTHROPIC_API_KEY
+pnpm dev                                           # "do we have paprika" → "only things expiring this week"
+```
 
 ## Documentation
 
 | Doc | What's in it |
 |---|---|
-| [`Docs/00-concept.md`](Docs/00-concept.md) | The argument, then the product spec |
-| [`Docs/01-architecture.md`](Docs/01-architecture.md) | The stack, the patch model, the component tiers |
-| [`Docs/02-research.md`](Docs/02-research.md) | The evidence base, with sources |
-| [`Docs/03-design-tokens.md`](Docs/03-design-tokens.md) | Visual language and measured values |
-| [`Docs/04-implementation-spec.md`](Docs/04-implementation-spec.md) | Full build spec — partly superseded, read the scope review first |
-| [`Docs/05-scope-review.md`](Docs/05-scope-review.md) | What was over-built, what got cut, what is actually left |
-| [`Docs/decisions/`](Docs/decisions/) | Seven ADRs for the choices that get re-litigated |
+| [`Docs/06-runtime-design.md`](Docs/06-runtime-design.md) | **The approved design and milestones.** Start here. |
+| [`Docs/07-m1-boundary.md`](Docs/07-m1-boundary.md) | What the composer/shell boundary turned out to be, written after building it |
+| [`Docs/decisions/`](Docs/decisions/) | Nine ADRs — [0009](Docs/decisions/0009-a-runtime-not-an-app.md) is the reframe |
+| [`Docs/00-concept.md`](Docs/00-concept.md) · [`01-architecture.md`](Docs/01-architecture.md) | The argument and the architecture as first written; still the rationale for the principles |
+| [`Docs/02-research.md`](Docs/02-research.md) | The evidence base — generative-UI state of the art, the Jev evaluation |
+| [`Docs/05-scope-review.md`](Docs/05-scope-review.md) | Why the first build was parked: a framework claim is proven by the seam, not the coverage |
+| [`Docs/04-implementation-spec.md`](Docs/04-implementation-spec.md) | The earlier, over-scoped plan — superseded, kept as record |
 
-## What the POC is
+## History
 
-**A working PM tool, not a scripted demo.** Point it at your real Linear and your real
-documents, and whatever the task is that day — refining an issue, planning a sprint,
-chasing an open question — it composes an interface fit for *that* task and gets you to
-an action faster than doing it by hand.
-
-A demo proves a narrative lands. A tool has to hold up against whatever you throw at it,
-which is the only evidence the primitives generalize.
-
-- **A home page that morphs.** Opens on what needs you and where things stand, ranked by
-  deterministic rules — no model decides what matters in your morning — and actionable in
-  place.
-- **A settings tab.** Link Linear, Claude, OpenAI, the Jev key and your local vault
-  directory. See *Configuration* below.
-- **Live surfaces.** Real data moves and the canvas moves with it — except whatever you
-  are currently touching, which never moves while you are touching it.
-- **Pin what's worth keeping.** Surfaces are disposable by default; pinning makes one
-  durable. What gets pinned tells us what deserves to become a built feature.
-- **Export to a single HTML file.** Frozen state, full provenance, an explicit "as of",
-  and still interactive — filter, sort, drill — with no network, no key and no dino
-  install. Send it to anyone.
-
-> Export is not a convenience feature. **If a generated surface still works when you send
-> it to someone, it was an interface. If it only survives as a screenshot, it was always
-> a picture.**
-
-## How we know it works
-
-Headline metric is **turns-to-action, benchmarked against doing the same task by hand in
-Linear.** Episode completion is the integrity check — fast and wrong is not the goal.
-
-## Status
-
-**Design and research, on `main`. A working implementation exists on
-[`feature/poc-implementation`](../../tree/feature/poc-implementation)** — 599 tests, the
-app boots, one mode (`MONITOR`) works end to end including live data, interaction freeze
-and a five-turn surface that amends rather than rebuilds.
-
-It is on a branch rather than here because the build outran the proof: twelve work
-packages is a product plan, not a proof of concept. `main` carries the design and
-everything we learned building it, while the scope gets cut back to what actually tests
-the thesis. See [`Docs/05-scope-review.md`](Docs/05-scope-review.md).
-
-## Configuration
-
-Connections are set up **in the app**, on the settings page — Anthropic, OpenAI,
-Typesafe, Linear, and the local document corpus. Environment variables are optional
-bootstrap only, read once to seed an empty store.
-
-Two rules the implementation holds to:
-
-- **Secrets are write-only through every API.** A read returns presence, a masked suffix
-  and health — never a key. There is no reveal affordance because there is no endpoint
-  that could serve one.
-- **Nothing is indexed that you did not explicitly choose.** The document corpus has no
-  default root and no default folder allowlist. Until you pick folders, it indexes
-  nothing.
-
-See [ADR 0005](Docs/decisions/0005-runtime-connections.md) for the threat model,
-including the hard localhost-only boundary.
+dino began as a PM workspace with a framework inside it. That build — 599 tests, one mode
+end to end, live data, interaction freeze — is intact on
+[`feature/poc-implementation`](../../tree/feature/poc-implementation) as reference. It is
+not an example here: a second app built with the same core is what proves generality, and
+that one was designed together with the core.
