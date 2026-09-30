@@ -21,5 +21,13 @@ export {
   type FreezeQueue,
 } from "./runtime/interactionFreeze";
 export { dispatchManipulation, type ManipulationDispatch } from "./runtime/manipulate";
-export { gate, DEFAULT_THRESHOLDS, type Gate, type GateResult, type GatePrimary } from "./runtime/confidenceGate";
+export {
+  gate,
+  DEFAULT_THRESHOLDS,
+  DEFAULT_ESCALATION,
+  type Gate,
+  type GateResult,
+  type GatePrimary,
+  type EscalationThresholds,
+} from "./runtime/confidenceGate";
 export { readNdjson, ndjsonLine, ndjsonStream } from "./runtime/ndjson";
