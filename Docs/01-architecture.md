@@ -344,7 +344,7 @@ state), before any result exists. The frame appears while the data is still arri
 ## What the MONITOR slice established
 
 Three things the slice discovered by building rather than by specification. Full account
-in [`composer-shell.md`](composer-shell.md).
+in `Docs/composer-shell.md` on `feature/poc-implementation` (the parked build).
 
 **The cold start needs no model at all.** "Precompute so open is instant" turned out to
 mean something stronger than caching: the shell builds the entire first-paint
