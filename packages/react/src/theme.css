@@ -116,6 +116,29 @@
   flex-direction: column;
   gap: calc(var(--dino-spacing-unit) * 6);
 }
+
+/* ---- M2: declared regions — DinoSurface's default per-region container,
+   keyed on RegionSpec.kind. A host's own `layout` override prop on
+   <DinoSurface> replaces any one of these entirely. ---- */
+.dino-region:empty {
+  display: none;
+}
+.dino-region-stack {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--dino-spacing-unit) * 6);
+}
+.dino-region-row {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: calc(var(--dino-spacing-unit) * 4);
+}
+.dino-region-grid {
+  display: grid;
+  gap: calc(var(--dino-spacing-unit) * 4);
+}
+
 .dino-surface-node {
   display: flex;
   flex-direction: column;
@@ -204,6 +227,36 @@
   transform: scale(0.95);
 }
 
+/* ---- M2: the offer band — a rung card/takeover turn whose confidence
+   landed between offerMinConfidence and takeoverMinConfidence renders here
+   instead of being auto-applied. ---- */
+.dino-composer-offer {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--dino-spacing-unit) * 2);
+}
+.dino-composer-offer-actions {
+  display: flex;
+  gap: calc(var(--dino-spacing-unit) * 2);
+}
+.dino-composer-offer-apply,
+.dino-composer-offer-dismiss {
+  border-radius: var(--dino-radius-pill);
+  border: 1px solid var(--dino-color-border);
+  padding: calc(var(--dino-spacing-unit) * 1.5) calc(var(--dino-spacing-unit) * 3);
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+.dino-composer-offer-apply {
+  background: var(--dino-color-content-primary);
+  color: var(--dino-color-background);
+  border-color: var(--dino-color-content-primary);
+}
+.dino-composer-offer-dismiss {
+  background: transparent;
+  color: var(--dino-color-content-secondary);
+}
+
 .dino-degraded {
   display: flex;
   flex-direction: column;
@@ -238,4 +291,199 @@
   clip: rect(0, 0, 0, 0);
   white-space: nowrap;
   border-width: 0;
+}
+
+/* ------------------------------------------------------------------ */
+/* Starter primitives (packages/react/src/primitives) — plain CSS, same */
+/* no-Tailwind discipline as everything above.                         */
+/* ------------------------------------------------------------------ */
+
+.dino-record-list {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+}
+.dino-record-list-caption {
+  text-align: left;
+  font-weight: 600;
+  padding-bottom: calc(var(--dino-spacing-unit) * 2);
+}
+.dino-record-list th {
+  text-align: left;
+  font-weight: 500;
+  color: var(--dino-color-content-tertiary);
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  padding: calc(var(--dino-spacing-unit) * 2);
+  border-bottom: 1px solid var(--dino-color-border);
+}
+.dino-record-list-cell-end {
+  text-align: right;
+}
+.dino-record-list-row {
+  border-bottom: 1px solid var(--dino-color-border-subtle);
+}
+.dino-record-list-row td {
+  padding: calc(var(--dino-spacing-unit) * 2);
+}
+.dino-record-list-row-changed {
+  background: color-mix(in srgb, var(--dino-color-status-warning) 12%, transparent);
+}
+.dino-record-list-row-deleted {
+  opacity: 0.5;
+}
+.dino-record-list-primary {
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  color: var(--dino-color-content-primary);
+  text-decoration: underline;
+  cursor: pointer;
+}
+.dino-record-list-secondary {
+  color: var(--dino-color-content-tertiary);
+  font-size: 0.8125rem;
+}
+.dino-record-list-removed {
+  color: var(--dino-color-status-critical);
+  font-size: 0.75rem;
+  margin-left: calc(var(--dino-spacing-unit) * 2);
+}
+.dino-record-list-sort {
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  font-weight: inherit;
+  color: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  gap: calc(var(--dino-spacing-unit) * 1);
+}
+.dino-record-list-group td {
+  font-weight: 600;
+  padding-top: calc(var(--dino-spacing-unit) * 3);
+  color: var(--dino-color-content-secondary);
+}
+.dino-record-list-empty {
+  border: 1px dashed var(--dino-color-border);
+  border-radius: var(--dino-radius-card-sm);
+  padding: calc(var(--dino-spacing-unit) * 4);
+  text-align: center;
+}
+.dino-record-list-empty-title {
+  font-weight: 500;
+  margin: 0;
+}
+.dino-record-list-empty-description {
+  color: var(--dino-color-content-tertiary);
+  font-size: 0.875rem;
+  margin: calc(var(--dino-spacing-unit) * 1) 0 0;
+}
+
+.dino-prose {
+  font-size: 0.9375rem;
+  line-height: 1.6;
+}
+.dino-prose-muted {
+  color: var(--dino-color-content-secondary);
+}
+.dino-prose-cite {
+  background: none;
+  border: none;
+  padding: 0 0 0 calc(var(--dino-spacing-unit) * 1);
+  color: var(--dino-color-content-tertiary);
+  cursor: pointer;
+  font-size: 0.6rem;
+  vertical-align: super;
+}
+
+.dino-metric-tile {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--dino-spacing-unit) * 1);
+  width: 100%;
+  text-align: left;
+  border-radius: var(--dino-radius-card);
+  border: 1px solid var(--dino-color-border);
+  background: var(--dino-color-background);
+  padding: calc(var(--dino-spacing-unit) * 4);
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+}
+.dino-metric-tile-selected {
+  border-color: var(--dino-color-content-primary);
+}
+.dino-metric-tile-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(var(--dino-spacing-unit) * 2);
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: -0.02em;
+  color: var(--dino-color-content-tertiary);
+}
+.dino-metric-tile-status {
+  border-radius: var(--dino-radius-pill);
+  padding: 0 calc(var(--dino-spacing-unit) * 2);
+  font-size: 0.6875rem;
+  text-transform: capitalize;
+}
+.dino-metric-tile-status-good {
+  color: var(--dino-color-status-good);
+}
+.dino-metric-tile-status-warning {
+  color: var(--dino-color-status-warning);
+}
+.dino-metric-tile-status-serious {
+  color: var(--dino-color-status-serious);
+}
+.dino-metric-tile-status-critical {
+  color: var(--dino-color-status-critical);
+}
+.dino-metric-tile-value-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: calc(var(--dino-spacing-unit) * 3);
+}
+.dino-metric-tile-value {
+  font-size: 1.75rem;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+.dino-metric-tile-unit {
+  margin-left: calc(var(--dino-spacing-unit) * 1);
+  font-size: 1rem;
+  font-weight: 500;
+  color: var(--dino-color-content-secondary);
+}
+.dino-metric-tile-delta {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--dino-spacing-unit) * 1);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.dino-metric-tile-delta-flat {
+  color: var(--dino-color-content-secondary);
+}
+.dino-metric-tile-delta-pos {
+  color: var(--dino-color-status-good);
+}
+.dino-metric-tile-delta-neg {
+  color: var(--dino-color-status-critical);
+}
+.dino-metric-tile-delta-since {
+  color: var(--dino-color-content-tertiary);
+}
+.dino-metric-tile-sparkline {
+  display: inline-block;
 }

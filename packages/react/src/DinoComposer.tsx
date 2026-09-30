@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useDino } from "./DinoProvider";
 import { DegradedState } from "./DegradedState";
+import { Prose } from "./primitives/Prose";
 
 /**
  * Minimal default input + transcript rail + degraded state — optional; a
@@ -10,11 +11,19 @@ import { DegradedState } from "./DegradedState";
  * only) from `feature/poc-implementation`'s `src/shell/Shell.tsx`'s rail —
  * the loop itself lives in `DinoProvider`, not here.
  *
+ * M2: renders a `"prose"` turn (rung `text`) as a plain answer in the rail
+ * via the starter `Prose` primitive — this is the ONE place `@dino/react`
+ * reuses its own starter kit for something that isn't developer-authored,
+ * since a `"prose"` frame's `blocks` are already structurally the exact
+ * shape `Prose` expects (`contracts/frame.ts`'s `ProseBlock`). Renders an
+ * `"offered"` turn with apply/dismiss — the runner-up affordance for
+ * confidence in the offer band.
+ *
  * **Plain CSS, not Tailwind utilities** — must render in a host with no
  * Tailwind at all (`Docs/06-runtime-design.md`, "Fixing the four smells").
  */
 export function DinoComposer<I extends string = string>() {
-  const { transcript, submitUtterance } = useDino<I>();
+  const { transcript, submitUtterance, applyOffer, dismissOffer } = useDino<I>();
   const [value, setValue] = useState("");
 
   return (
@@ -26,7 +35,22 @@ export function DinoComposer<I extends string = string>() {
             <p className="dino-composer-turn-label">{turn.label}</p>
             {turn.status === "resolving" && <p className="dino-composer-status">Thinking…</p>}
             {turn.status === "composing" && <p className="dino-composer-status">Composing…</p>}
-            {turn.status === "done" && <p className="dino-composer-status">Done.</p>}
+            {turn.status === "done" && !turn.prose && <p className="dino-composer-status">Done.</p>}
+            {turn.status === "done" && turn.prose && <Prose blocks={turn.prose.blocks} tone="default" />}
+            {turn.status === "dismissed" && <p className="dino-composer-status">Dismissed.</p>}
+            {turn.status === "offered" && (
+              <div className="dino-composer-offer">
+                <p className="dino-composer-status">dino has a suggested change — apply it?</p>
+                <div className="dino-composer-offer-actions">
+                  <button type="button" className="dino-composer-offer-apply" onClick={() => applyOffer(turn.id)}>
+                    Apply
+                  </button>
+                  <button type="button" className="dino-composer-offer-dismiss" onClick={() => dismissOffer(turn.id)}>
+                    Dismiss
+                  </button>
+                </div>
+              </div>
+            )}
             {turn.status === "failed" && turn.failure && <DegradedState reason={turn.failure.reason} detail={turn.failure.detail} />}
           </div>
         ))}

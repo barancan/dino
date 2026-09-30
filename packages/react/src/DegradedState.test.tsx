@@ -28,6 +28,7 @@ describe("DegradedState", () => {
       "truncated",
       "no_tool_call",
       "tool_budget_exhausted",
+      "rung_restricted",
     ] as const;
     for (const reason of reasons) {
       const { unmount } = render(<DegradedState reason={reason} />);

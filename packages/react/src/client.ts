@@ -22,6 +22,13 @@ export interface DinoClient<I extends string> {
   catalog: ReactCatalog<I>;
   /** Drives one turn over the server's NDJSON stream. */
   turn(event: InputEvent, state: SurfaceState<I> | null, recentIntents: readonly I[]): AsyncGenerator<TurnFrame<I>>;
+  /** GET .../cold-start — deterministic, no model, no classifier call on
+   *  the server side of this (`server/dino.ts`'s `coldStart()`). A Next.js
+   *  host typically calls `dino.coldStart()` directly in a server component
+   *  instead (one fewer network hop for the very first paint); this exists
+   *  for a client-only host, or any host that isn't already running on the
+   *  same process as `@dino/core/server`. */
+  coldStart(): Promise<SurfaceState<I> | null>;
 }
 
 export function createDinoClient<I extends string>(config: DinoClientConfig<I>): DinoClient<I> {
@@ -44,5 +51,12 @@ export function createDinoClient<I extends string>(config: DinoClientConfig<I>):
     yield* readNdjson<TurnFrame<I>>(response);
   }
 
-  return { intents: config.intents, catalog: config.catalog, turn };
+  async function coldStart(): Promise<SurfaceState<I> | null> {
+    const response = await fetchImpl(`${config.endpoint}/cold-start`, { method: "GET" });
+    if (!response.ok) return null;
+    const body: unknown = await response.json();
+    return (body ?? null) as SurfaceState<I> | null;
+  }
+
+  return { intents: config.intents, catalog: config.catalog, turn, coldStart };
 }

@@ -7,7 +7,14 @@
  */
 export { createDinoClient, type DinoClient, type DinoClientConfig } from "./client";
 export { createReactCatalog, type ReactCatalog, type ComponentSpec } from "./catalog";
-export { DinoProvider, useDino, type DinoContextValue, type DinoProviderProps, type TranscriptTurn } from "./DinoProvider";
-export { DinoSurface } from "./DinoSurface";
+export {
+  DinoProvider,
+  useDino,
+  useDinoIntent,
+  type DinoContextValue,
+  type DinoProviderProps,
+  type TranscriptTurn,
+} from "./DinoProvider";
+export { DinoSurface, type DinoSurfaceProps, type RegionRenderer } from "./DinoSurface";
 export { DinoComposer } from "./DinoComposer";
 export { DegradedState } from "./DegradedState";
