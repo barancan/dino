@@ -1,4 +1,4 @@
-import type { SurfacePatch, SurfaceState } from "@/contracts/surface";
+import type { SurfacePatch, SurfaceState } from "../contracts/surface";
 
 export interface PatchOk {
   readonly ok: true;

@@ -1,4 +1,4 @@
-import type { DataPath } from "@/contracts/surface";
+import type { DataPath } from "../contracts/surface";
 import { DataPathError } from "./errors";
 
 /**

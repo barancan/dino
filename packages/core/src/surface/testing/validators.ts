@@ -1,5 +1,5 @@
 import type { z } from "zod";
-import type { PatchValidator } from "@/contracts/component";
+import type { PatchValidator } from "../../contracts/component";
 
 /** Accepts any props for any type. Used by the property tests, which are
  *  exercising the reducer's structural invariants, not validator wiring. */

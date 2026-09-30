@@ -1,5 +1,5 @@
-import type { SurfacePatch, SurfaceState } from "@/contracts/surface";
-import type { PatchValidator } from "@/contracts/component";
+import type { SurfacePatch, SurfaceState } from "../contracts/surface";
+import type { PatchValidator } from "../contracts/component";
 import { applyBatch } from "./reducer";
 
 /**

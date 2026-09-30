@@ -1,4 +1,4 @@
-import type { ComponentId, SurfaceComponent, SurfaceState } from "@/contracts/surface";
+import type { ComponentId, SurfaceComponent, SurfaceState } from "../contracts/surface";
 
 export interface ParentLocation {
   readonly parentId: ComponentId;

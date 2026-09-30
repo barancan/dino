@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { SurfaceComponent, SurfacePatch, SurfaceState } from "@/contracts/surface";
+import type { SurfaceComponent, SurfacePatch, SurfaceState } from "../contracts/surface";
 import { applyBatch, applyPatch } from "./reducer";
 import { permissiveValidator, rejectingValidator, schemaValidator } from "./testing/validators";
 import { deepEqual } from "./testing/deep-equal";

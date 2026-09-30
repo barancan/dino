@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { SurfaceState } from "@/contracts/surface";
+import type { SurfaceState } from "../contracts/surface";
 import { clamp, findParentLocation, isInSubtree } from "./tree";
 
 function state(): SurfaceState {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { SurfaceState } from "@/contracts/surface";
+import type { SurfaceState } from "../contracts/surface";
 import { deserialize, serialize } from "./serialize";
 
 function state(): SurfaceState {

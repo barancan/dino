@@ -1,5 +1,5 @@
-import { surfaceStateSchema } from "@/contracts/surface";
-import type { SurfaceState } from "@/contracts/surface";
+import { surfaceStateSchema } from "../contracts/surface";
+import type { SurfaceState } from "../contracts/surface";
 
 /** Lossless JSON serialization of a `SurfaceState`. */
 export function serialize(state: SurfaceState): string {

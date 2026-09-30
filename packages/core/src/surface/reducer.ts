@@ -1,6 +1,6 @@
-import { surfacePatchSchema } from "@/contracts/surface";
-import type { SourceRef, SurfaceComponent, SurfacePatch, SurfaceState } from "@/contracts/surface";
-import type { PatchValidator } from "@/contracts/component";
+import { surfacePatchSchema } from "../contracts/surface";
+import type { SourceRef, SurfaceComponent, SurfacePatch, SurfaceState } from "../contracts/surface";
+import type { PatchValidator } from "../contracts/component";
 import { DataPathError } from "./errors";
 import { encodeSegment, findRestorePoint, parseDataPath, setAtPath } from "./data-path";
 import { clamp, findParentLocation, isInSubtree, withChildren } from "./tree";

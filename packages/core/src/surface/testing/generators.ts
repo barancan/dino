@@ -1,8 +1,8 @@
 // The engine does not care what the taxonomy is — it copies `mode`, never reads it.
 // A throwaway one here keeps the generators independent of any developer's intents.
 const MODES = ["ALPHA", "BETA", "GAMMA"] as const;
-import type { SourceRef, SurfaceComponent, SurfacePatch, SurfaceState } from "@/contracts/surface";
-import type { PatchValidator } from "@/contracts/component";
+import type { SourceRef, SurfaceComponent, SurfacePatch, SurfaceState } from "../../contracts/surface";
+import type { PatchValidator } from "../../contracts/component";
 import { applyPatch } from "../reducer";
 import { findParentLocation, isInSubtree } from "../tree";
 import { Rng } from "./rng";

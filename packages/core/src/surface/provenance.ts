@@ -1,4 +1,4 @@
-import type { DataPath, SurfaceState } from "@/contracts/surface";
+import type { DataPath, SurfaceState } from "../contracts/surface";
 import { enumerateLeafPaths } from "./data-path";
 
 /**
