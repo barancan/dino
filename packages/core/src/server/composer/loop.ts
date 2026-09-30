@@ -96,6 +96,13 @@ export async function* composeLoop<I extends string>(input: ComposeLoopInput<I>)
     description: "Emit the SurfacePatch[] batch that applies this turn's changes to the surface, as one atomic batch.",
     input_schema: composeToolJsonSchemaFor(input.intentSchema) as Anthropic.Tool.InputSchema,
     strict: true,
+    // On the emit tool only (never the fetch tools) — lets the skeleton
+    // scanner see `input_json_delta` chunks as they're generated instead
+    // of one buffered burst at the end. The server no longer validates the
+    // input under this flag, so the client must: `composeToolInputSchema`
+    // below re-validates the accumulated input from `finalMessage()`
+    // regardless of what the incremental scan saw.
+    eager_input_streaming: true,
   };
   const fetchToolDefs: Anthropic.Tool[] = input.tools.map((tool) => ({
     name: tool.name,
