@@ -1,0 +1,241 @@
+/*
+ * dino design tokens, renamed `--dino-*` from `feature/poc-implementation`'s
+ * `app/globals.css` `@theme` block (Docs/03-design-tokens.md).
+ *
+ * PLAIN CSS custom properties — deliberately NOT a Tailwind `@theme` block.
+ * `DinoSurface`, `DinoComposer` and `DegradedState` must render in a host
+ * with no Tailwind at all (Docs/06-runtime-design.md, "Fixing the four
+ * smells"), and `@theme` is meaningless outside Tailwind's own build-time
+ * processing — an unprocessed `@theme {}` is just an unknown at-rule a
+ * browser silently drops, which would leave every var below undefined. A
+ * Tailwind v4 host that wants these as Tailwind tokens too adds two lines
+ * of its own (see `packages/react/README.md`, "Using this in a Tailwind
+ * host") — that mapping lives in the HOST's CSS, not here.
+ *
+ * Both themes are authored explicitly, never derived. `[data-theme="dark"]`
+ * / `[data-theme="light"]` are for an explicit toggle; the media query is
+ * the OS default, guarded so an explicit light stamp always wins over OS dark.
+ */
+
+:root {
+  /* ---- canvas + ink ---- */
+  --dino-color-background: #ffffff;
+  --dino-color-content-primary: #1f1f1f;
+  --dino-color-content-secondary: #4a4a4a;
+  --dino-color-content-tertiary: #555555;
+
+  /* ---- surfaces + edges ---- */
+  --dino-color-surface-secondary: #f5f5f5;
+  --dino-color-border: #e5e5e5;
+  --dino-color-border-subtle: #00000012;
+
+  /* ---- warm room: the transcript rail ---- */
+  --dino-color-rail-surface: #f5f4f0;
+  --dino-color-rail-ink: #2c2a26;
+
+  /* ---- status (fixed scale — never themed as "series N") ---- */
+  --dino-color-status-good: #008130;
+  --dino-color-status-warning: #dfa300;
+  --dino-color-status-serious: #dd5400;
+  --dino-color-status-critical: #bb061e;
+
+  /* ---- typography ---- */
+  --dino-font-sans: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+
+  /* ---- shape ---- */
+  --dino-radius-pill: 99px;
+  --dino-radius-card: 16px;
+  --dino-radius-card-sm: 8px;
+
+  /* ---- motion ---- */
+  --dino-ease-press-release: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --dino-ease-default: cubic-bezier(0.4, 0, 0.2, 1);
+  --dino-duration-default: 150ms;
+
+  /* ---- layout ---- */
+  --dino-spacing-unit: 0.25rem;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --dino-color-background: #0a0a0a;
+    --dino-color-content-primary: #ededed;
+    --dino-color-content-secondary: #949494;
+    --dino-color-content-tertiary: #c7c7c7;
+
+    --dino-color-surface-secondary: #141414;
+    --dino-color-border: #262626;
+    --dino-color-border-subtle: #ffffff1a;
+
+    --dino-color-rail-surface: #17140f;
+    --dino-color-rail-ink: #e8e4da;
+
+    --dino-color-status-good: #20a04e;
+    --dino-color-status-warning: #d59900;
+    --dino-color-status-serious: #ec6100;
+    --dino-color-status-critical: #de3b3d;
+  }
+}
+
+[data-theme="dark"] {
+  --dino-color-background: #0a0a0a;
+  --dino-color-content-primary: #ededed;
+  --dino-color-content-secondary: #949494;
+  --dino-color-content-tertiary: #c7c7c7;
+
+  --dino-color-surface-secondary: #141414;
+  --dino-color-border: #262626;
+  --dino-color-border-subtle: #ffffff1a;
+
+  --dino-color-rail-surface: #17140f;
+  --dino-color-rail-ink: #e8e4da;
+
+  --dino-color-status-good: #20a04e;
+  --dino-color-status-warning: #d59900;
+  --dino-color-status-serious: #ec6100;
+  --dino-color-status-critical: #de3b3d;
+}
+
+/* ---------------------------------------------------------------------- */
+/* Plain CSS component rules for DinoSurface / DinoComposer / DegradedState */
+/* ---------------------------------------------------------------------- */
+
+.dino-surface,
+.dino-composer {
+  font-family: var(--dino-font-sans);
+  color: var(--dino-color-content-primary);
+  box-sizing: border-box;
+}
+.dino-surface *,
+.dino-composer * {
+  box-sizing: border-box;
+}
+
+.dino-surface {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--dino-spacing-unit) * 6);
+}
+.dino-surface-node {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--dino-spacing-unit) * 4);
+}
+.dino-surface-children {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--dino-spacing-unit) * 4);
+}
+.dino-surface-error {
+  border: 1px solid var(--dino-color-status-critical);
+  border-radius: var(--dino-radius-card-sm);
+  padding: calc(var(--dino-spacing-unit) * 3);
+  color: var(--dino-color-status-critical);
+  font-size: 0.875rem;
+}
+
+.dino-composer {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--dino-spacing-unit) * 4);
+  background: var(--dino-color-rail-surface);
+  color: var(--dino-color-rail-ink);
+  border: 1px solid var(--dino-color-border);
+  border-radius: var(--dino-radius-card);
+  padding: calc(var(--dino-spacing-unit) * 4);
+}
+.dino-composer-transcript {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--dino-spacing-unit) * 3);
+  overflow-y: auto;
+}
+.dino-composer-empty {
+  font-size: 0.875rem;
+  color: var(--dino-color-content-tertiary);
+  margin: 0;
+}
+.dino-composer-turn {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--dino-spacing-unit) * 1);
+  padding-bottom: calc(var(--dino-spacing-unit) * 3);
+  border-bottom: 1px solid var(--dino-color-border-subtle);
+}
+.dino-composer-turn:last-child {
+  border-bottom: none;
+}
+.dino-composer-turn-label {
+  font-size: 0.875rem;
+  font-weight: 500;
+  margin: 0;
+}
+.dino-composer-status {
+  font-size: 0.75rem;
+  color: var(--dino-color-content-tertiary);
+  margin: 0;
+}
+.dino-composer-form {
+  display: flex;
+  gap: calc(var(--dino-spacing-unit) * 2);
+  margin-top: auto;
+}
+.dino-composer-input {
+  width: 100%;
+  border-radius: var(--dino-radius-pill);
+  border: 1px solid var(--dino-color-border);
+  background: var(--dino-color-background);
+  color: var(--dino-color-content-primary);
+  padding: calc(var(--dino-spacing-unit) * 2) calc(var(--dino-spacing-unit) * 3);
+  font-size: 0.875rem;
+}
+.dino-composer-submit {
+  border-radius: var(--dino-radius-pill);
+  background: var(--dino-color-content-primary);
+  color: var(--dino-color-background);
+  border: none;
+  padding: calc(var(--dino-spacing-unit) * 2) calc(var(--dino-spacing-unit) * 4);
+  font-size: 0.875rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: transform var(--dino-duration-default) var(--dino-ease-press-release);
+}
+.dino-composer-submit:active {
+  transform: scale(0.95);
+}
+
+.dino-degraded {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--dino-spacing-unit) * 1);
+  border: 1px solid var(--dino-color-border);
+  background: var(--dino-color-surface-secondary);
+  border-radius: var(--dino-radius-card-sm);
+  padding: calc(var(--dino-spacing-unit) * 3);
+  font-size: 0.875rem;
+}
+.dino-degraded-title {
+  font-weight: 500;
+  margin: 0;
+}
+.dino-degraded-body {
+  color: var(--dino-color-content-secondary);
+  margin: 0;
+}
+.dino-degraded-detail {
+  color: var(--dino-color-content-tertiary);
+  font-size: 0.75rem;
+  margin: 0;
+}
+
+.dino-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border-width: 0;
+}

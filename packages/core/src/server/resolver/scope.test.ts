@@ -1,0 +1,62 @@
+import { describe, expect, it } from "vitest";
+import { z } from "zod";
+import type { SurfaceState } from "../../contracts/surface";
+import type { AnyTool } from "../../contracts/tool";
+import { deriveScopeCandidates, NO_SCOPE } from "./scope";
+
+type Intent = "FIND" | "PLAN" | "RESTOCK";
+
+function tool(name: string, scopes: string[]): AnyTool {
+  return {
+    name,
+    kind: "fetch",
+    scopes,
+    description: "",
+    input: z.object({}),
+    run: async () => ({ records: [] }),
+  };
+}
+
+describe("deriveScopeCandidates", () => {
+  it("is just NO_SCOPE with no state and no tools", () => {
+    expect(deriveScopeCandidates(null, [])).toEqual([NO_SCOPE]);
+  });
+
+  it("unions tool scopes with provenance scopes, provenance ranked first", () => {
+    const state: SurfaceState<Intent> = {
+      id: "s1",
+      mode: "FIND",
+      root: "root",
+      components: {},
+      data: {},
+      provenance: {
+        "/a": [{ sourceId: "search_recipes", recordId: "r1", label: "x" }],
+        "/b": [{ sourceId: "search_recipes", recordId: "r2", label: "y" }],
+        "/c": [{ sourceId: "search_pantry", recordId: "r3", label: "z" }],
+      },
+      revision: 0,
+    };
+    const candidates = deriveScopeCandidates(state, [tool("search_pantry", ["pantry"]), tool("search_recipes", ["recipes"])]);
+    expect(candidates).toEqual(["search_recipes", "search_pantry", "pantry", "recipes", NO_SCOPE]);
+  });
+
+  it("caps at 8 scopes before appending NO_SCOPE", () => {
+    const tools = Array.from({ length: 12 }, (_, i) => tool(`t${i}`, [`scope-${i}`]));
+    const candidates = deriveScopeCandidates(null, tools);
+    expect(candidates).toHaveLength(9);
+    expect(candidates.at(-1)).toBe(NO_SCOPE);
+  });
+
+  it("does not duplicate a scope present in both provenance and a tool", () => {
+    const state: SurfaceState<Intent> = {
+      id: "s1",
+      mode: "FIND",
+      root: "root",
+      components: {},
+      data: { }, provenance: { "/a": [{ sourceId: "pantry", recordId: "r1", label: "x" }] },
+      revision: 0,
+    };
+    const candidates = deriveScopeCandidates(state, [tool("t", ["pantry"])]);
+    expect(candidates).toEqual(["pantry", NO_SCOPE]);
+  });
+});
