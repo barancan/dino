@@ -14,3 +14,4 @@ export * from "./intent";
 export * from "./component";
 export * from "./lifecycle";
 export * from "./tool";
+export * from "./frame";
