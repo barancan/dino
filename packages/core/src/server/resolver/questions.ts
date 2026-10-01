@@ -3,7 +3,8 @@ import { choice, type Questions } from "@typesafe-ai/sdk";
 import { CONTINUITY, RUNGS } from "../../contracts/surface";
 import type { IntentSet } from "../../contracts/intent";
 import type { StateProjection } from "../../contracts/intent";
-import { NO_SCOPE } from "./scope";
+import type { AnyTool } from "../../contracts/tool";
+import { describeScopeCandidates, NO_SCOPE } from "./scope";
 
 /**
  * REWRITTEN from `feature/poc-implementation`'s `src/resolver/questions.ts`
@@ -85,8 +86,13 @@ export function buildQuestions<I extends string>(
   intents: IntentSet<I>,
   projection: StateProjection<I>,
   scopeCandidates: readonly string[],
-
+  /** The configured tools this turn — their OWN `description`s build the scope
+   *  question's criteria (task #22, `Docs/06-runtime-design.md` M5). Defaults to
+   *  `[]` so existing callers that only cared about mode/rung keep compiling;
+   *  with no tools every scope falls back to its bare label, the old behavior. */
+  tools: readonly AnyTool[] = [],
   rungExamples?: RungExamples): Questions {
+  const scopeCriteria = describeScopeCandidates(scopeCandidates, tools);
   const questions: Record<string, ReturnType<typeof choice>> = {
     mode: choice(
       "Which of the developer's intents best fits what the user wants next?",
@@ -99,9 +105,7 @@ export function buildQuestions<I extends string>(
     continuity: choice("How does this relate to whatever is already on screen?", CONTINUITY_CRITERIA),
     scope: choice(
       "Which data scope, if any, does this concern?",
-      Object.fromEntries(
-        scopeCandidates.map((c) => [c, c === NO_SCOPE ? "Not tied to any particular data scope." : null]),
-      ),
+      Object.fromEntries(scopeCandidates.map((c) => [c, toCriteriaEntry(scopeCriteria[c] ?? c)])),
     ),
   };
 

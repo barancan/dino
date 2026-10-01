@@ -1,6 +1,6 @@
 {
   "name": "@dino/react",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "React binding for the dino generative UI runtime \u2014 DinoProvider, DinoSurface, DinoComposer, hooks, starter primitives.",
   "type": "module",
   "sideEffects": [

@@ -1,6 +1,6 @@
 {
   "name": "@dino/core",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Generative UI runtime \u2014 intent classification, patch-based surface composition, live rendering state. Headless; zero React.",
   "type": "module",
   "sideEffects": false,

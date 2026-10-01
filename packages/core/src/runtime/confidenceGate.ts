@@ -62,11 +62,29 @@ export interface EscalationThresholds {
   examples?: Partial<Record<"text" | "card" | "takeover", readonly string[]>>;
 }
 
-/** Placeholder default, same honesty discipline as `DEFAULT_THRESHOLDS`
- *  above — not derived from a confidence-vs-accuracy curve. Matches the
- *  numbers in the design doc's "developer's first 30 lines" example. */
+/**
+ * DERIVED (M5, 2026-10-01) from the first real confidence-vs-accuracy curve —
+ * `@dino/eval`'s `recommendThreshold` over the 228-item pantry corpus's RUNG samples
+ * (`examples/pantry/evals/report.md`, n=228, 0 resolver failures): at rung confidence
+ * >= 0.65, accuracy was 91.1% (n=192); below 0.65, 25.0% (n=36) — the same kind of
+ * cliff the vendor's own 90%/40% example showed (`Docs/02-research.md` § 2). The
+ * placeholder this replaced was 0.75, un-evidenced, "matches the numbers in the
+ * design doc's illustration" — real data supports a LOWER takeover bar than that
+ * guess. `offerMinConfidence` stays 0.5: the curve clears a 70%-accuracy bar already
+ * at 0.5 (86.0%, n=207) and `recommendThreshold`'s scanned candidates don't go below
+ * 0.5, so there is no evidence here to move it either direction.
+ *
+ * CAVEAT, carried into the report too: this is rung CLASSIFICATION accuracy against
+ * gold labels, not a measurement of whether a "take" FELT right to a user — the
+ * resolver README's own stated right way to tune this number. Treat as a first,
+ * defensible estimate from the data that exists, not a final tuning.
+ *
+ * Still config, not a contract — a developer overrides it via `principles.escalation`
+ * same as before. RE-DERIVE ON EVERY MODEL VERSION BUMP (jev-1.13.0 is pinned; this
+ * number is not guaranteed to hold for jev-1.14.0 or later).
+ */
 export const DEFAULT_ESCALATION: EscalationThresholds = {
-  takeoverMinConfidence: 0.75,
+  takeoverMinConfidence: 0.65,
   offerMinConfidence: 0.5,
 };
 

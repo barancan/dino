@@ -71,7 +71,7 @@ export async function resolveIntent<I extends string>(
 
   const projection = buildProjection(event, state, recentIntents);
   const scopeCandidates = deriveScopeCandidates(state, deps.tools);
-  const questions = buildQuestions(deps.intents, projection, scopeCandidates, deps.rungExamples);
+  const questions = buildQuestions(deps.intents, projection, scopeCandidates, deps.tools, deps.rungExamples);
   const caller = deps.caller ?? createJevCaller(deps.apiKey);
 
   try {

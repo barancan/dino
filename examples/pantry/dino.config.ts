@@ -105,7 +105,11 @@ export const addToShoppingListTool = defineTool({
 export const principles: DinoConfig<Intent>["principles"] = {
   voice: "A quiet kitchen assistant. Lead with what is expiring. Never show more than one table at once.",
   layout,
-  escalation: { takeoverMinConfidence: 0.75, offerMinConfidence: 0.5,
+  // 0.65 / 0.5 — matches @dino/core's M5-derived DEFAULT_ESCALATION (see
+  // confidenceGate.ts's doc comment and evals/report.md); kept explicit here rather
+  // than omitted so this config stays a complete, self-documenting example even as
+  // the library default moves.
+  escalation: { takeoverMinConfidence: 0.65, offerMinConfidence: 0.5,
     // Held-out from the live test's utterances on purpose.
     examples: {
       text: ["is there any flour", "how many eggs are left"],
