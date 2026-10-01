@@ -1,3 +1,4 @@
+import type { IntentCriteria } from "../../contracts/intent";
 import { choice, type Questions } from "@typesafe-ai/sdk";
 import { CONTINUITY, RUNGS } from "../../contracts/surface";
 import type { IntentSet } from "../../contracts/intent";
@@ -16,11 +17,49 @@ import { NO_SCOPE } from "./scope";
  * not the old four (`text`/`inline`/`card`/`takeover`) — `inline` was
  * declared for a year and implemented nowhere (ADR 0009).
  */
-const RUNG_CRITERIA: Record<(typeof RUNGS)[number], string> = {
-  text: "A short plain-text answer fully satisfies this; no interface change is warranted.",
-  card: "A bounded addition to the existing surface is warranted — extend what's already shown, not replace it.",
-  takeover: "The response deserves the full canvas: a new or substantially different surface.",
-};
+/** Developer-supplied rung examples (principles.escalation.examples). */
+export type RungExamples = Partial<Record<"text" | "card" | "takeover", readonly string[]>>;
+
+/** The wire form the classifier accepts: plain JSON, present keys only. */
+type CriteriaEntry = string | { [k: string]: string | string[] };
+
+/**
+ * Normalize a developer-facing IntentCriteria into the SDK's JSON entry type.
+ * Optional keys are omitted rather than sent as undefined; arrays are copied so
+ * a readonly developer array becomes a plain mutable JSON array.
+ */
+export function toCriteriaEntry(c: IntentCriteria): CriteriaEntry {
+  if (typeof c === "string") return c;
+  const out: { [k: string]: string | string[] } = { what: c.what };
+  if (c.not_for) out.not_for = c.not_for;
+  if (c.examples && c.examples.length) out.examples = [...c.examples];
+  return out;
+}
+
+/**
+ * Structured per the vendor's guidance for options a model keeps confusing: what
+ * each covers, what belongs to a NEIGHBOUR instead, and example inputs. Generic
+ * shapes here; the developer adds app-specific examples via escalation.examples.
+ */
+function rungCriteria(ex: RungExamples = {}): { [k: string]: { [k: string]: string | string[] } } {
+  return {
+    text: {
+      what: "The answer is ONE fact, a yes/no, a single number, or one sentence. Nothing needs laying out.",
+      not_for: "Anything whose answer is a list of several items, a table, or a set of numbers side by side.",
+      examples: ["is X in stock", "how many of X are there", "when does X expire", ...(ex.text ?? [])],
+    },
+    card: {
+      what: "The answer is a LIST of several items, a small table, or a few related numbers — a bounded panel added beside what is already shown.",
+      not_for: "A single fact (that is text). A whole new screen or workflow (that is takeover).",
+      examples: ["which items are running low", "show everything that expires soon", "list the options for X", ...(ex.card ?? [])],
+    },
+    takeover: {
+      what: "The answer needs a NEW layout or a multi-step workflow that should replace or dominate the screen — planning, comparing many things, drafting.",
+      not_for: "A list that fits beside the current view (that is card). A single fact (that is text).",
+      examples: ["plan this week", "compare all the options and help me decide", "draft the full thing", ...(ex.takeover ?? [])],
+    },
+  };
+}
 
 const CONTINUITY_CRITERIA: Record<(typeof CONTINUITY)[number], string> = {
   extend: "This continues and adds to what is already on screen.",
@@ -46,10 +85,17 @@ export function buildQuestions<I extends string>(
   intents: IntentSet<I>,
   projection: StateProjection<I>,
   scopeCandidates: readonly string[],
-): Questions {
+
+  rungExamples?: RungExamples): Questions {
   const questions: Record<string, ReturnType<typeof choice>> = {
-    mode: choice("Which of the developer's intents best fits what the user wants next?", intents.criteria),
-    rung: choice("How much interface, if any, does responding to this deserve?", RUNG_CRITERIA),
+    mode: choice(
+      "Which of the developer's intents best fits what the user wants next?",
+      Object.fromEntries(intents.names.map((n) => [n, toCriteriaEntry(intents.criteria[n])])),
+    ),
+    rung: choice(
+      "Classify the SHAPE of the answer: a single fact or one sentence is text; a list, a small table or a few numbers is card; a new layout or a multi-step workflow is takeover.",
+      rungCriteria(rungExamples),
+    ),
     continuity: choice("How does this relate to whatever is already on screen?", CONTINUITY_CRITERIA),
     scope: choice(
       "Which data scope, if any, does this concern?",

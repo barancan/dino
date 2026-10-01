@@ -53,6 +53,13 @@ export const DEFAULT_THRESHOLDS: ThresholdConfig = {
 export interface EscalationThresholds {
   takeoverMinConfidence: number;
   offerMinConfidence: number;
+  /**
+   * Developer-supplied example utterances per rung, merged into the rung criteria the
+   * classifier reads. The rung vocabulary is fixed; what "a short list" looks like in
+   * THIS app is something only the developer knows. Vendor guidance: put boundary
+   * cases in the criteria as examples.
+   */
+  examples?: Partial<Record<"text" | "card" | "takeover", readonly string[]>>;
 }
 
 /** Placeholder default, same honesty discipline as `DEFAULT_THRESHOLDS`

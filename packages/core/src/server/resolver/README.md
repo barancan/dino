@@ -87,3 +87,26 @@ client threw into one of those five reasons. No SDK-level retry
 (`maxRetries: 0` on every caller) — a same-model retry quietly succeeding
 on attempt two would mask the true failure rate this resolver exists to
 surface (ADR 0002's amendment).
+
+
+## Writing criteria — the rule, from the vendor's own docs
+
+Read on 2026-10-01 after the first live run. Two of their failure modes hit us directly.
+
+**Literal reading** — *"Jev answers the question you wrote, not the one you meant."* The
+rung question used to ask "how much interface does this deserve?" of a model that has
+never seen our interface; 13 of 14 utterances came back `text`. Their remedy, applied:
+*"State the exact condition in the instructions. Put boundary cases in the criteria."* The
+question now classifies the **shape of the answer** (one fact → text; a list or small table
+→ card; a new layout → takeover).
+
+**Confusable options** — *"When two options are similar and the model keeps confusing
+them, describe each one with an object instead of a string. Give it fields for what the
+option covers, what belongs to a neighboring option instead, and a few example inputs."*
+PLAN/FIND scored 0.42 and 0.46 against each other with string criteria. Both the rung
+options and the developer's intents now take `{ what, not_for, examples }`; the field
+names are ours, the API reserves none.
+
+Developers supply rung examples through `principles.escalation.examples` — the rung
+vocabulary is fixed, but what "a short list" looks like in *their* app is something only
+they know. Keep examples **held out** from whatever you evaluate against.

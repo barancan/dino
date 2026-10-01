@@ -333,7 +333,7 @@ LLM latency is a function of output length.
 
 | Stage | Target |
 |---|---|
-| Intent resolution (incl. our proxy hop) | p95 < 100ms |
+| Intent resolution (incl. our proxy hop) | p95 < 400ms — *revised 2026-10-01 after the first live run: p50 269 / p95 390ms from Berlin. The vendor's 114ms was measured on the US West Coast; the original budget was written for someone else's geography. Still an order of magnitude under any frontier-model turn.* |
 | Manipulation → patch applied (no LLM) | < 50ms |
 | First skeleton rendered | < 1.5s |
 | Full composed surface | < 4s |

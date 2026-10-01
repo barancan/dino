@@ -22,7 +22,10 @@ describe("deriveScopeCandidates", () => {
     expect(deriveScopeCandidates(null, [])).toEqual([NO_SCOPE]);
   });
 
-  it("unions tool scopes with provenance scopes, provenance ranked first", () => {
+  // A SourceRef names the TOOL that produced a record; scopes are the tool's declared
+  // scopes — different namespaces. The old expectation pinned the bug (tool names as
+  // scope candidates). Fixed 2026-10-01 after the first live run surfaced it.
+  it("maps provenance through the producing tool to its declared SCOPES (not its name), provenance ranked first", () => {
     const state: SurfaceState<Intent> = {
       id: "s1",
       mode: "FIND",
@@ -37,7 +40,7 @@ describe("deriveScopeCandidates", () => {
       revision: 0,
     };
     const candidates = deriveScopeCandidates(state, [tool("search_pantry", ["pantry"]), tool("search_recipes", ["recipes"])]);
-    expect(candidates).toEqual(["search_recipes", "search_pantry", "pantry", "recipes", NO_SCOPE]);
+    expect(candidates).toEqual(["recipes", "pantry", "none"]);
   });
 
   it("caps at 8 scopes before appending NO_SCOPE", () => {

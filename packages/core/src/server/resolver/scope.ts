@@ -30,9 +30,14 @@ export function deriveScopeCandidates<I extends string>(
 ): string[] {
   const counts = new Map<string, number>();
   if (state) {
+    // A SourceRef names the TOOL that produced the record. Scopes are the tool's
+    // declared scopes — a different namespace. Map through the tool; never mix them.
+    const byName = new Map(tools.map((t) => [t.name, t] as const));
     for (const refs of Object.values(state.provenance)) {
       for (const ref of refs) {
-        counts.set(ref.sourceId, (counts.get(ref.sourceId) ?? 0) + 1);
+        for (const scope of byName.get(ref.sourceId)?.scopes ?? []) {
+          counts.set(scope, (counts.get(scope) ?? 0) + 1);
+        }
       }
     }
   }

@@ -202,6 +202,7 @@ export function createDino<I extends string>(config: DinoConfig<I>): Dino<I> {
       apiKey: config.models.classifier.apiKey,
       model: config.models.classifier.model,
       thresholds,
+      rungExamples: config.principles.escalation.examples,
       caller: config.models.classifier.fetch
         ? createJevCaller(config.models.classifier.apiKey, { fetch: config.models.classifier.fetch })
         : undefined,

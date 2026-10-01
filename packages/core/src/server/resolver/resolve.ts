@@ -28,6 +28,8 @@ export interface ResolveDeps<I extends string> {
   now?: () => number;
   log?: ResolverLogger;
   thresholds?: ThresholdConfig;
+  /** From principles.escalation.examples; merged into the rung criteria. */
+  rungExamples?: Partial<Record<"text" | "card" | "takeover", readonly string[]>>;
   /** Per-attempt timeout in ms, forwarded to the SDK call. */
   timeoutMs?: number;
 }
@@ -69,7 +71,7 @@ export async function resolveIntent<I extends string>(
 
   const projection = buildProjection(event, state, recentIntents);
   const scopeCandidates = deriveScopeCandidates(state, deps.tools);
-  const questions = buildQuestions(deps.intents, projection, scopeCandidates);
+  const questions = buildQuestions(deps.intents, projection, scopeCandidates, deps.rungExamples);
   const caller = deps.caller ?? createJevCaller(deps.apiKey);
 
   try {

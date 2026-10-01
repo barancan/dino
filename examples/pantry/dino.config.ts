@@ -47,7 +47,14 @@ export const searchRecipesTool = defineTool({
 export const principles: DinoConfig<Intent>["principles"] = {
   voice: "A quiet kitchen assistant. Lead with what is expiring. Never show more than one table at once.",
   layout,
-  escalation: { takeoverMinConfidence: 0.75, offerMinConfidence: 0.5 },
+  escalation: { takeoverMinConfidence: 0.75, offerMinConfidence: 0.5,
+    // Held-out from the live test's utterances on purpose.
+    examples: {
+      text: ["is there any flour", "how many eggs are left"],
+      card: ["what's about to go off", "which staples are nearly out"],
+      takeover: ["plan dinners for the week", "help me use up what's expiring"],
+    },
+  },
 };
 
 /**

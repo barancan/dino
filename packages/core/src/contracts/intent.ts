@@ -17,23 +17,34 @@ import type { Rung, Continuity } from "./surface";
  * Lives in a file shared by client and server (pure data, no secrets), so both
  * sides infer the same `I` with no type-only import tricks.
  */
+/**
+ * One intent's description, as the classifier reads it. A string is fine when the
+ * intents are far apart. When two keep getting confused, the vendor's own guidance
+ * is to describe each as an object: what it covers, what belongs to a NEIGHBOUR
+ * instead, and a few example inputs. Field names are ours; the API reserves none.
+ */
+export type IntentCriteria =
+  | string
+  | { what: string; not_for?: string; examples?: readonly string[] };
+
 export interface IntentSet<I extends string> {
   /** Non-empty. Insertion-ordered at runtime; a set at the type level, because
    *  `keyof` is an unordered union. Order carries no meaning anywhere. */
   readonly names: readonly [I, ...I[]];
-  readonly criteria: Readonly<Record<I, string>>;
+  readonly criteria: Readonly<Record<I, IntentCriteria>>;
   /** z.enum(names), built once. Pass to the schema factories in ./surface. */
   readonly schema: z.ZodEnum<{ [K in I]: K }>;
 }
 
-export function defineIntents<const T extends Readonly<Record<string, string>>>(
+export function defineIntents<const T extends Readonly<Record<string, IntentCriteria>>>(
   criteria: T,
 ): IntentSet<keyof T & string> {
   type I = keyof T & string;
   const names = Object.keys(criteria) as I[];
   if (names.length === 0) throw new Error("defineIntents: at least one intent is required");
-  for (const [name, text] of Object.entries(criteria)) {
-    if (!text.trim()) throw new Error(`defineIntents: intent "${name}" has empty criteria`);
+  for (const [name, c] of Object.entries(criteria)) {
+    const text = typeof c === "string" ? c : c.what;
+    if (!text || !text.trim()) throw new Error(`defineIntents: intent "${name}" has empty criteria`);
   }
   const tuple = names as unknown as readonly [I, ...I[]];
   return {
