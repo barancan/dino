@@ -1,15 +1,26 @@
 {
   "name": "@dino/react",
   "version": "0.0.0",
-  "description": "React binding for the dino generative UI runtime — DinoProvider, DinoSurface, DinoComposer, hooks, starter primitives.",
+  "description": "React binding for the dino generative UI runtime \u2014 DinoProvider, DinoSurface, DinoComposer, hooks, starter primitives.",
   "type": "module",
-  "sideEffects": ["*.css"],
+  "sideEffects": [
+    "*.css"
+  ],
   "exports": {
-    ".": { "types": "./src/index.ts", "default": "./src/index.ts" },
-    "./primitives": { "types": "./src/primitives/index.ts", "default": "./src/primitives/index.ts" },
-    "./theme.css": "./src/theme.css"
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    },
+    "./primitives": {
+      "types": "./src/primitives/index.ts",
+      "default": "./src/primitives/index.ts"
+    },
+    "./theme.css": "./src/theme.css",
+    "./styles.css": "./src/styles.css"
   },
-  "files": ["src"],
+  "files": [
+    "src"
+  ],
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
