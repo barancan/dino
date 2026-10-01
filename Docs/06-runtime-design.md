@@ -145,8 +145,27 @@ LIMITS = { maxIterations: 4, maxToolCallsPerIteration: 6, maxToolErrors: 2, maxT
 scopes ∪ `NO_SCOPE`. A confident scope narrows the fetch-tool list; a hesitant one narrows
 nothing. Confidence can only suppress, never promote.
 
-`ComposeFrame` gains: `tool_call`, `tool_error`, `proposal`, `skeleton` (preview, never
-committed); `prose` gains `proposals[]`.
+**`ComposeFrame`, as frozen at M3** (the sketch that stood here before the freeze was approximate):
+
+```ts
+type ComposeFrame<I extends string = string> =
+  | { kind: "tool_call";   name: string; input: unknown }
+  | { kind: "tool_result"; name: string; recordCount: number }
+  | { kind: "tool_error";  name: string; error: string }
+  | { kind: "skeleton";    patches: SurfacePatch<I>[] }            // preview, never committed
+  | { kind: "proposal";    proposal: ActionProposal }
+  | { kind: "prose";       blocks: ProseBlock[]; proposals: ActionProposal[] }
+  | { kind: "patches";     patches: SurfacePatch<I>[] }
+  | { kind: "failure";     reason: ComposeFailureReason; detail: string };
+```
+
+A change to this, to `DinoConfig` or to `AnyTool` now needs an ADR.
+
+**One narrow exception to "the server remembers nothing" (M3).** `createDino` closes over an
+in-memory `ProposalStore` — one `Map<id, ActionProposal>` per instance — so a later `approve`
+can be linked to the proposal a prior turn created. No persistence, no session concept; a
+persistent store would change `proposals.ts`'s internals, not the public shape. Recorded as
+an addendum to `07-m1-boundary.md` rather than patched in silently.
 
 ## Fixing the four smells
 
@@ -218,6 +237,7 @@ A kitchen pantry — domestic, no issues or people, no external API.
 | **M1** ✓ | *(see row below)* | 203 tests; boots; browser guard fails a client import at bundle time; Level 3 pending real keys |
 | **M2** ✓ | *(see row below)* | 222 tests; `/` renders the cold-start surface with **no keys** and zero transport calls; `card` ops absent from the schema by construction; `DinoConfig` snapshotted by type test |
 | **Live gate check** ✓ | *(2026-10-01, real Jev, fourteen held-out utterances)* | String criteria: 14/14 mode but confidence mean 0.78, PLAN/FIND confusable, rung `text` ×13. Structured criteria per the vendor's docs (`what` / `not_for` / `examples`, exact-condition rung question): 14/14, mean **0.96**, PLAN/FIND runner-up 0.00, rung `text` ×7 / `card` ×5 / `takeover` ×2 — every `text` a one-fact lookup, every `card` a list. **The gate design stands.** p50 288ms. |
+| **M3** ✓ | *(see row below)* | 243 tests; `run` unreachable from a `tool_use` — proven structurally (one `.run(` in the loop, after the action branch's `continue`; one in `approve()`) and by spy; unknown proposal ids → typed 404; **`DinoConfig`, `ComposeFrame`, `AnyTool` FROZEN** — see [`08-actions-and-freeze.md`](08-actions-and-freeze.md) |
 | **M1** | `defineIntents`, `createDino` (3 intents, one fetch tool), resolver from config, composer loop (fetch only), `handlers.next()`, `createDinoClient`, `DinoProvider` + `DinoSurface` + minimal `DinoComposer`, starter `RecordList` + `Prose`, `theme.css`. No actions, no cold start, one region. | `pnpm dev` in `examples/pantry`; *"do we have paprika"* → a table; *"only things expiring this week"* → it **updates**, not rebuilds. **Merge `lib/runtime` → `main` here.** |
 | **M2** | `coldStart`; `PLAN` drilling from an expiring item; 3-rung gate from `principles.escalation`; `card` restriction; declared regions | accumulation across a change of intent, by integration test |
 | **M3** | `ActionTool`, `ProposalStore`, proposal frames, approve/reject, `ProposalCard`, `RecipeCard.cook` → `adjust_stock` → write → `pushExternal` | **freeze `DinoConfig`, `ComposeFrame`, `AnyTool`** |
