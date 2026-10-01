@@ -26,24 +26,57 @@ Three stages:
 
 ## For developers
 
-```ts
-// dino.intents.ts — shared by client and server; pure data
-export const intents = defineIntents({
-  FIND:    "Find whether a specific item exists, by name or narrow filter.",
-  PLAN:    "Decide what to cook from what is on hand.",
-  RESTOCK: "Track what is running low or expiring.",
-});
+This is the real pattern `examples/pantry` runs — not illustrative pseudocode.
+`examples/pantry/readme.compiles.test.ts` imports these exact symbols from the real
+`dino.intents.ts`/`dino.config.ts` and type-checks them on every `pnpm -r typecheck`,
+so this snippet cannot drift from the code silently.
 
-// dino.config.ts — server only; a client import fails at bundle time
-export const dino = createDino({ intents, catalog, models, tools, principles });
+```ts
+// dino.intents.ts — SHARED (client + server), pure data, no secrets
+import { defineIntents } from "@dino/core";
+export const intents = defineIntents({
+  FIND:    { what: "Look up whether ONE specific pantry item is in stock, how much, or where.",
+             not_for: "Choosing what to cook (PLAN). What's running low or expiring (RESTOCK).",
+             examples: ["is there any cumin left", "how much rice do we have"] },
+  PLAN:    { what: "Decide WHAT TO COOK — meal or recipe ideas, given time or ingredients.",
+             not_for: "Checking a single ingredient's stock (FIND). Shopping (RESTOCK).",
+             examples: ["ideas for a quick lunch", "a vegetarian dinner for four"] },
+  RESTOCK: { what: "Track the pantry over time: what's low, what's expiring, what to buy.",
+             not_for: "One item's stock (FIND). Meal ideas (PLAN).",
+             examples: ["what's about to go off", "which staples are nearly out"] },
+});
+export type Intent = (typeof intents)["names"][number];
+
+// dino.config.ts — SERVER ONLY; a client import fails at bundle time
+import { createDino, defineTool } from "@dino/core/server";
+export const dino = createDino({
+  intents,
+  catalog: catalogMeta,                 // built by createCatalogMeta() over your X.meta.ts files
+  models: {
+    classifier: { provider: "typesafe",  apiKey: process.env.TYPESAFE_API_KEY!,  model: "jev-1.13.0" },
+    composer:   { provider: "anthropic", apiKey: process.env.ANTHROPIC_API_KEY!, model: "claude-opus-5" },
+  },
+  tools: [searchPantryTool, expiringItemsTool, searchRecipesTool, adjustStockTool],
+  principles: { voice: "A quiet kitchen assistant.", layout, escalation: { takeoverMinConfidence: 0.65, offerMinConfidence: 0.5 } },
+  coldStart: pantryColdStart,           // deterministic, no model, no classifier call
+});
+export type AppDino = typeof dino;
 
 // app/api/dino/[...path]/route.ts
+import { dino } from "@/dino.config";
 export const { GET, POST } = dino.handlers.next();
 
-// Workspace.tsx
-<DinoProvider client={createDinoClient({ endpoint: "/api/dino", intents, catalog })}>
-  <DinoSurface /><DinoComposer />
-</DinoProvider>
+// Workspace.tsx  ("use client")
+import { createDinoClient, createReactCatalog, DinoProvider, DinoSurface, DinoComposer } from "@dino/react";
+const catalog = createReactCatalog([pantryTableSpec, answerSpec, stockTileSpec, recipeListSpec, recipeCardSpec]);
+const client = createDinoClient({ endpoint: "/api/dino", intents, catalog });   // catalog WITH render; no keys
+export function Workspace({ initialState }: { initialState: SurfaceState<Intent> }) {
+  return (
+    <DinoProvider client={client} initialState={initialState} catalog={catalog} layout={layout}>
+      <DinoSurface /><DinoComposer />
+    </DinoProvider>
+  );
+}
 ```
 
 `I` — the union of your intent names — is inferred once from `defineIntents` and threaded
@@ -52,27 +85,46 @@ principles, is in [`Docs/06-runtime-design.md`](Docs/06-runtime-design.md).
 
 ## What is on `main`
 
-**M0 + M1**, verified rather than reported:
+**M0 through M5**, verified rather than reported — all milestones in the approved design
+are built:
 
 - `@dino/core` is headless with zero React. Its `./server` subpath carries a
   `"browser": null` export condition — a `"use client"` module importing `createDino`
   fails the build with *Module not found*. Confirmed by building exactly that.
 - The patch engine is generic over your taxonomy end to end, invertible, atomic, and
-  fuzz-tested to byte-identical inverse recovery. 95.75% line coverage.
-- `@dino/react` renders in a host with **no Tailwind** — plain CSS over `--dino-*` variables.
+  fuzz-tested to byte-identical inverse recovery.
+- `@dino/react` renders in a host with **no Tailwind** — plain CSS over `--dino-*` variables
+  (`@dino/react/styles.css`); starter primitives, `DinoProvider`/`DinoSurface`/`DinoComposer`,
+  the three-rung escalation gate, and action proposals with an explicit approve/reject gate
+  are all built (M1–M3), prose principles and a non-overridable rule block on top (M4).
 - `examples/pantry` is a kitchen pantry on local JSON — deliberately not the PM domain the
   project started in. The thesis, as an integration test against the real SDKs over a fake
   transport: *"do we have paprika"* composes a table through a fetch tool; *"only things
   expiring this week"* **amends that same table** — `updateProps`/`updateData`, no
   `removeComponent`, continuity `extend`.
-- 203 tests. Failures are values: a missing key streams a typed `not_configured` frame that
+- **`@dino/eval` (M5):** an evaluation library over a real `Dino` instance — episode runs
+  (per-turn AND per-episode success rates, reported separately), per-stage latency against a
+  budget, grounding (every rendered value traces to a `SourceRef`), T1/T2/T3 tiering (T3 is
+  0 — deferred this milestone), resolver degradation (429/timeout/malformed, each a typed
+  failure, never a throw), and confidence-vs-accuracy curve machinery — bucketing, per-bucket
+  accuracy, a threshold recommender — unit-tested against the vendor's own synthetic 90%/40%
+  curve. Runs entirely offline, over a fake transport.
+- **The real curve:** a 228-item labeled corpus (`examples/pantry/evals/corpus.ts`), held out
+  from every other example source, run against real Jev
+  (`examples/pantry/evals/report.md`): mode 93.5% accurate at the 214/228 samples landing
+  above 0.9 confidence; rung shows the SAME cliff shape the vendor's own evaluation did
+  (93.3% above 0.9, down to 22–38% below 0.7). `DEFAULT_ESCALATION.takeoverMinConfidence`
+  moved 0.75 → 0.65 on that evidence; latency p50=279ms p95=383ms on n=228.
+- Failures are values throughout: a missing key streams a typed `not_configured` frame that
   names the config field, never a throw and never a substituted provider.
 
-**Not built yet:** action tools and the approval gate (M3), the deterministic cold start and
-the 3-rung policy (M2), prose principles in the prompt and Tailwind-free primitives (M4), the
-eval package and `0.1.0` (M5). Each has its seam; nothing is stubbed behind it.
+**Out of scope, seam kept, nothing stubbed behind it:** OpenAI composer, Tier 3 synthesis,
+export, pinning, a persistent `ProposalStore`, non-Next adapters, non-React bindings.
 
-**Not yet run against real keys.** Setting two env vars is the whole step:
+**`0.1.0`, publishable — not published.** Versions are cut, changelogs written, builds and
+`pnpm pack:dry` verified. `npm publish`/`pnpm publish` is a human's call, not run here.
+
+Two env vars is the whole step to run it against real keys:
 
 ```bash
 pnpm install
@@ -86,6 +138,7 @@ pnpm dev                                           # "do we have paprika" → "o
 |---|---|
 | [`Docs/06-runtime-design.md`](Docs/06-runtime-design.md) | **The approved design and milestones.** Start here. |
 | [`Docs/07-m1-boundary.md`](Docs/07-m1-boundary.md) | What the composer/shell boundary turned out to be, written after building it |
+| [`Docs/08-actions-and-freeze.md`](Docs/08-actions-and-freeze.md) | The M3 contract freeze — `DinoConfig`, `ComposeFrame`, `AnyTool` — and why `ActionTool.run` is structurally unreachable from the model |
 | [`Docs/decisions/`](Docs/decisions/) | Nine ADRs — [0009](Docs/decisions/0009-a-runtime-not-an-app.md) is the reframe |
 | [`Docs/00-concept.md`](Docs/00-concept.md) · [`01-architecture.md`](Docs/01-architecture.md) | The argument and the architecture as first written; still the rationale for the principles |
 | [`Docs/02-research.md`](Docs/02-research.md) | The evidence base — generative-UI state of the art, the Jev evaluation |
