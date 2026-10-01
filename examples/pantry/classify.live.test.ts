@@ -11,38 +11,23 @@
  * It asserts only STRUCTURE (no failures, probabilities sum to 1, latency recorded).
  * It deliberately does not assert accuracy: the whole point is to see the confidence
  * distribution on a three-intent taxonomy for the first time, before anyone tunes a
- * threshold. DEFAULT_ESCALATION (0.75 / 0.5) is a placeholder until this says otherwise.
+ * threshold. DEFAULT_ESCALATION was 0.75/0.5 (a placeholder) when this file was first
+ * written; M5's corpus-scale run (`evals/run-live-eval.test.ts`, `evals/report.md`)
+ * derived 0.65/0.5 from real data, now the library default (`confidenceGate.ts`).
  *
  * Why the dynamic import: vitest does not load .env.local, and ESM hoists static
  * imports — dino.config.ts would be evaluated with an empty key before any loader ran.
+ *
+ * The env-loading/gate logic itself lives in `evals/liveEnv.ts`, shared with
+ * `evals/run-live-eval.test.ts` (M5's corpus-scale run of this same pattern).
  */
 import { describe, it, expect } from "vitest";
-import { readFileSync, existsSync } from "node:fs";
-import { resolve as resolvePath, dirname } from "node:path";
-import { fileURLToPath } from "node:url";
 import type { InputEvent, IntentResult, ResolveOutcome } from "@dino/core";
 import { isIntentFailure } from "@dino/core";
 import { utterances } from "./classify.live.utterances";
+import { hasLiveKey } from "./evals/liveEnv";
 
-const here = dirname(fileURLToPath(import.meta.url));
-const envPath = resolvePath(here, ".env.local");
-
-function loadEnvLocal(): void {
-  if (!existsSync(envPath)) return;
-  for (const raw of readFileSync(envPath, "utf8").split("\n")) {
-    const line = raw.trim();
-    if (!line || line.startsWith("#")) continue;
-    const eq = line.indexOf("=");
-    if (eq < 1) continue;
-    const key = line.slice(0, eq).trim();
-    let val = line.slice(eq + 1).trim();
-    if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) val = val.slice(1, -1);
-    if (!(key in process.env)) process.env[key] = val;
-  }
-}
-loadEnvLocal();
-
-const hasKey = Boolean(process.env.TYPESAFE_API_KEY) && process.env.DINO_LIVE === "1";
+const hasKey = hasLiveKey(); // also loads .env.local as a side effect (see evals/liveEnv.ts)
 const at = () => new Date().toISOString();
 
 function fmt(o: ResolveOutcome<string>): string {
@@ -98,7 +83,7 @@ describe.skipIf(!hasKey)("LIVE Jev classification over the pantry taxonomy", () 
         `\n\n  resolved ${ok.length}/${outcomes.length}` +
         `  latency p50=${p(0.5)}ms p95=${p(0.95)}ms` +
         `  mode-confidence mean=${mean.toFixed(2)} min=${Math.min(...confs).toFixed(2)} max=${Math.max(...confs).toFixed(2)}` +
-        `\n  DEFAULT_ESCALATION: takeover>=0.75  offer>=0.50  — judge these against the rung confidences above\n`,
+        `\n  DEFAULT_ESCALATION: takeover>=0.65  offer>=0.50  — judge these against the rung confidences above\n`,
     );
 
     // Structure only. Accuracy is a human read of the table, not an assertion.
