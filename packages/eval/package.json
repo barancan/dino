@@ -1,6 +1,6 @@
 {
   "name": "@dino/eval",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Evaluation harness for a dino runtime \u2014 confidence-vs-accuracy curves, multi-turn episodes, latency and grounding checks over a real Dino instance with a fake transport.",
   "type": "module",
   "sideEffects": false,
