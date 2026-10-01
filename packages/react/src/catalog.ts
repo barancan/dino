@@ -19,6 +19,12 @@ export interface ComponentSpec<I extends string = string> extends ComponentMeta<
 export interface ReactCatalog<I extends string = string> {
   list(): ComponentSpec<I>[];
   get(type: string): ComponentSpec<I> | undefined;
+  /** M4: mirrors `@dino/core`'s `CatalogMeta.composable()` — see that
+   *  file's doc comment. `DinoProvider` passes a `ReactCatalog` wherever a
+   *  render-free `CatalogMeta` is structurally expected (e.g.
+   *  `createCatalogValidator(catalog, layout)`), so this has to exist here
+   *  too, with the same semantics, or that call stops type-checking. */
+  composable(): ComponentSpec<I>[];
   forIntent(intent: I): ComponentSpec<I>[];
 }
 
@@ -33,9 +39,11 @@ export function createReactCatalog<I extends string = string>(entries: readonly 
     }
     byType.set(spec.type, spec);
   }
+  const composableEntries = () => [...byType.values()].filter((spec) => spec.composable !== false);
   return {
     list: () => [...byType.values()],
     get: (type) => byType.get(type),
-    forIntent: (intent) => [...byType.values()].filter((spec) => spec.modes.includes(intent)),
+    composable: composableEntries,
+    forIntent: (intent) => composableEntries().filter((spec) => spec.modes.includes(intent)),
   };
 }
