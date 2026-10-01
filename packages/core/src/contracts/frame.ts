@@ -1,5 +1,6 @@
 import type { IntentFailure, ResolveOutcome } from "./intent";
 import type { SourceRef, SurfacePatch } from "./surface";
+import type { ActionProposal } from "./tool";
 
 /**
  * The canonical shape of a rung-`text` answer — carried on the `"prose"`
@@ -62,9 +63,16 @@ export type TurnFrame<I extends string = string> =
   /** A progressive, best-effort preview — NEVER committed to history; only
    *  the final `"patches"` frame is authoritative. */
   | { kind: "skeleton"; patches: SurfacePatch<I>[] }
+  /** M3: one `ActionTool` `tool_use` became a proposal — streamed the
+   *  moment it is created, independent of rung. `DinoComposer` renders
+   *  each of these as a `ProposalCard`. Never a signal that anything was
+   *  executed (`Docs/06-runtime-design.md`, "The tools inversion"). */
+  | { kind: "proposal"; proposal: ActionProposal }
   /** Rung `text`: a prose answer in the transcript rail. The canvas is NOT
-   *  touched — `DinoProvider` never applies these as surface patches. */
-  | { kind: "prose"; blocks: ProseBlock[] }
+   *  touched — `DinoProvider` never applies these as surface patches.
+   *  `proposals` (M3) is what the old `inline` rung was ever for — a small
+   *  action offered from a sentence, rendered as approval chips under it. */
+  | { kind: "prose"; blocks: ProseBlock[]; proposals: ActionProposal[] }
   /** Rung `card`/`takeover`, confidence >= `takeoverMinConfidence`: applied
    *  immediately, through the same interaction-freeze queue as any other
    *  patch batch. */

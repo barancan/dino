@@ -2,12 +2,14 @@ import { expectTypeOf, it } from "vitest";
 import type { z } from "zod";
 import type { IntentSet } from "../contracts/intent";
 import type { CatalogMeta } from "../catalog/catalogMeta";
-import type { AnyTool } from "../contracts/tool";
+import type { AnyTool, FetchTool, ActionTool, ActionProposal } from "../contracts/tool";
 import type { Layout } from "../contracts/layout";
 import type { EscalationThresholds } from "../runtime/confidenceGate";
 import type { ThresholdConfig } from "../contracts/intent";
-import type { SurfaceState } from "../contracts/surface";
+import type { SurfaceState, SurfacePatch } from "../contracts/surface";
+import type { ProseBlock } from "../contracts/frame";
 import type { DinoConfig, DinoPrinciples, ModelConfig, ColdStartContext } from "./dino";
+import type { ComposeFrame, ComposeFailureReason } from "./composer/loop";
 
 /**
  * A type-level SNAPSHOT of `DinoConfig`'s full shape, as of M2 — pinned so
@@ -64,4 +66,51 @@ it("DinoConfig<I> — type-level snapshot", () => {
   // shape with zero explicit type arguments anywhere in the call.
   type InferredFromZod<T extends z.ZodType> = DinoConfig<z.infer<T> & string>;
   expectTypeOf<InferredFromZod<z.ZodEnum<{ FIND: "FIND"; PLAN: "PLAN"; RESTOCK: "RESTOCK" }>>>().toEqualTypeOf<DinoConfig<Intent>>();
+});
+
+/**
+ * `ComposeFrame<I>` — type-level snapshot, frozen at M3 (ADR 0008; see this
+ * file's own header comment above and `ComposeFrame`'s own `FROZEN`
+ * comment in `./composer/loop.ts`). The `"proposal"` kind and the
+ * `"prose"` kind's `proposals` field are M3's additions — everything else
+ * is unchanged since M2.
+ */
+it("ComposeFrame<I> — type-level snapshot", () => {
+  type Intent = "FIND" | "PLAN" | "RESTOCK";
+
+  expectTypeOf<ComposeFrame<Intent>>().toEqualTypeOf<
+    | { kind: "tool_call"; name: string; input: unknown }
+    | { kind: "tool_result"; name: string; recordCount: number }
+    | { kind: "tool_error"; name: string; error: string }
+    | { kind: "skeleton"; patches: SurfacePatch<Intent>[] }
+    | { kind: "proposal"; proposal: ActionProposal }
+    | { kind: "prose"; blocks: ProseBlock[]; proposals: ActionProposal[] }
+    | { kind: "patches"; patches: SurfacePatch<Intent>[] }
+    | { kind: "failure"; reason: ComposeFailureReason; detail: string }
+  >();
+});
+
+/**
+ * `AnyTool<TInput>` — type-level snapshot, frozen at M3 (ADR 0008; see
+ * `AnyTool`'s own `FROZEN` comment in `../contracts/tool.ts`). M1 defined
+ * it as `FetchTool<TInput>` alone; M3 widens it to the full union this
+ * milestone builds — `FetchTool<TInput> | ActionTool<TInput>`, with no
+ * other member ever added without an ADR.
+ */
+it("AnyTool<TInput> — type-level snapshot", () => {
+  interface SampleInput {
+    query: string;
+  }
+  expectTypeOf<AnyTool<SampleInput>>().toEqualTypeOf<FetchTool<SampleInput> | ActionTool<SampleInput>>();
+
+  expectTypeOf<ActionTool<SampleInput>>().toEqualTypeOf<{
+    readonly name: string;
+    readonly kind: "action";
+    readonly scopes?: readonly string[] | undefined;
+    readonly description: string;
+    readonly input: z.ZodType<SampleInput>;
+    summarize(input: SampleInput): string;
+    run(input: SampleInput, ctx: import("../contracts/tool").ToolContext): Promise<import("../contracts/tool").ActionResult>;
+    readonly reversible?: boolean | undefined;
+  }>();
 });
