@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useDino } from "./DinoProvider";
 import { DegradedState } from "./DegradedState";
 import { Prose } from "./primitives/Prose";
+import { ProposalCard } from "./primitives/ProposalCard";
 
 /**
  * Minimal default input + transcript rail + degraded state — optional; a
@@ -19,11 +20,19 @@ import { Prose } from "./primitives/Prose";
  * `"offered"` turn with apply/dismiss — the runner-up affordance for
  * confidence in the offer band.
  *
+ * M3: a standalone `"proposal"` frame renders as a `ProposalCard`
+ * (`turn.proposalIds`); a `"prose"` turn's own proposals render as the SAME
+ * cards, placed under the sentence as the approval surface the old
+ * `inline` rung was ever meant to be (`turn.prose.proposalIds`). Both read
+ * live status off `useDino().proposals` — never a frozen snapshot from the
+ * moment the frame arrived, so a click's result (executed/failed/rejected)
+ * shows immediately without a second turn.
+ *
  * **Plain CSS, not Tailwind utilities** — must render in a host with no
  * Tailwind at all (`Docs/06-runtime-design.md`, "Fixing the four smells").
  */
 export function DinoComposer<I extends string = string>() {
-  const { transcript, submitUtterance, applyOffer, dismissOffer } = useDino<I>();
+  const { transcript, proposals, submitUtterance, applyOffer, dismissOffer, approve, reject } = useDino<I>();
   const [value, setValue] = useState("");
 
   return (
@@ -36,7 +45,29 @@ export function DinoComposer<I extends string = string>() {
             {turn.status === "resolving" && <p className="dino-composer-status">Thinking…</p>}
             {turn.status === "composing" && <p className="dino-composer-status">Composing…</p>}
             {turn.status === "done" && !turn.prose && <p className="dino-composer-status">Done.</p>}
-            {turn.status === "done" && turn.prose && <Prose blocks={turn.prose.blocks} tone="default" />}
+            {turn.status === "done" && turn.prose && (
+              <>
+                <Prose blocks={turn.prose.blocks} tone="default" />
+                {turn.prose.proposalIds.length > 0 && (
+                  <div className="dino-composer-proposal-chips">
+                    {turn.prose.proposalIds.map((id) => {
+                      const proposal = proposals[id];
+                      if (!proposal) return null;
+                      return <ProposalCard key={id} {...proposal} onApprove={() => approve(id)} onReject={() => reject(id)} />;
+                    })}
+                  </div>
+                )}
+              </>
+            )}
+            {turn.proposalIds && turn.proposalIds.length > 0 && (
+              <div className="dino-composer-proposal-cards">
+                {turn.proposalIds.map((id) => {
+                  const proposal = proposals[id];
+                  if (!proposal) return null;
+                  return <ProposalCard key={id} {...proposal} onApprove={() => approve(id)} onReject={() => reject(id)} />;
+                })}
+              </div>
+            )}
             {turn.status === "dismissed" && <p className="dino-composer-status">Dismissed.</p>}
             {turn.status === "offered" && (
               <div className="dino-composer-offer">

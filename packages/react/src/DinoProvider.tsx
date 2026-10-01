@@ -10,6 +10,7 @@ import {
   isIntentFailure,
   reportInteraction as reportInteractionPure,
   submitExternalBatch,
+  type ActionProposal,
   type ComponentId,
   type InputEvent,
   type Layout,
@@ -42,6 +43,18 @@ import type { ReactCatalog } from "./catalog";
  * `useDinoIntent()` (left out of M1's scope — the data it needs,
  * `ResolveOutcome<I>` per turn, already existed via the `"resolve"` frame,
  * it just wasn't retained on `TranscriptTurn` until now).
+ *
+ * M3 ADDITIONS: a `proposals` map (every `ActionProposal` seen this
+ * session, keyed by id — kept current across approve/reject so a rendered
+ * `ProposalCard`/chip always reflects the latest status); `approve`/
+ * `reject`, which call `client.approve`/`client.reject` (the HTTP half of
+ * `dino.proposals.approve`/`reject`) and, on a successful approve, push
+ * `result.patches` through the SAME `drainOrQueue` path as any other patch
+ * batch — the freeze queue is never bypassed by an approved action
+ * (`Docs/06-runtime-design.md`, "The tools inversion"). Handling for the
+ * `"proposal"` frame (a standalone `ActionTool` `tool_use`, rendered as a
+ * `ProposalCard`) and the `"prose"` frame's new `proposals` field (rendered
+ * as chips under the sentence).
  */
 export interface TranscriptTurn<I extends string> {
   id: string;
@@ -49,8 +62,15 @@ export interface TranscriptTurn<I extends string> {
   status: "resolving" | "composing" | "done" | "failed" | "offered" | "dismissed";
   outcome?: ResolveOutcome<I>;
   failure?: { reason: TurnFailureReason; detail: string };
-  prose?: { blocks: ProseBlock[] };
+  /** `proposalIds` are looked up live against `DinoContextValue.proposals`
+   *  at render time, so a chip always shows the CURRENT status, not a
+   *  snapshot from the moment the turn finished. */
+  prose?: { blocks: ProseBlock[]; proposalIds: string[] };
   offer?: { patches: SurfacePatch<I>[] };
+  /** Standalone `"proposal"` frames seen during this turn — rendered as
+   *  `ProposalCard`s, independent of rung (a `card`/`takeover` turn can
+   *  propose an action too). Same live-lookup convention as `prose`. */
+  proposalIds?: string[];
 }
 
 export interface DinoContextValue<I extends string> {
@@ -73,6 +93,20 @@ export interface DinoContextValue<I extends string> {
   /** Declines an offered view — the canvas stays exactly as it was; the
    *  patches are discarded, never applied. */
   dismissOffer: (turnId: string) => void;
+  /** Every `ActionProposal` seen this session, keyed by id — the single
+   *  source of truth `ProposalCard`/chip rendering reads, kept current by
+   *  `approve`/`reject`. */
+  proposals: Record<string, ActionProposal>;
+  /** Calls `client.approve(id)` — the HTTP half of
+   *  `dino.proposals.approve(id)`, the only caller of `ActionTool.run`. On
+   *  success, any `result.patches` are pushed through the SAME freeze-queue
+   *  path as any other batch (`pushExternal`'s own primitive) — never a
+   *  bypass. A no-op (besides recording the failure) if the proposal is
+   *  unknown or already decided. */
+  approve: (id: string) => void;
+  /** Calls `client.reject(id)` — runs nothing; the rejected proposal stays
+   *  visible with `status: "rejected"`, recorded as signal. */
+  reject: (id: string) => void;
 }
 
 const DinoContext = createContext<DinoContextValue<never> | null>(null);
@@ -100,6 +134,7 @@ export function DinoProvider<I extends string>({ client, initialState, catalog, 
   const freezeRef = useRef(createFreezeQueue<I>());
   const recentRef = useRef<I[]>([]);
   const [transcript, setTranscript] = useState<TranscriptTurn<I>[]>([]);
+  const [proposals, setProposals] = useState<Record<string, ActionProposal>>({});
 
   const applyNow = useCallback(
     (patches: readonly SurfacePatch<I>[]) => {
@@ -156,8 +191,30 @@ export function DinoProvider<I extends string>({ client, initialState, catalog, 
             }
             case "prose": {
               // Rung "text" — the canvas is NOT touched; the answer lives
-              // only in the transcript.
-              setTranscript((t) => t.map((turn) => (turn.id === turnId ? { ...turn, status: "done" as const, prose: { blocks: frame.blocks } } : turn)));
+              // only in the transcript. `frame.proposals` (M3) is every
+              // ActionProposal created during THIS turn — recorded into the
+              // live `proposals` map, referenced from the turn by id so a
+              // rendered chip always reflects the CURRENT status.
+              const ids = frame.proposals.map((p) => p.id);
+              if (frame.proposals.length > 0) {
+                setProposals((prev) => {
+                  const next = { ...prev };
+                  for (const p of frame.proposals) next[p.id] = p;
+                  return next;
+                });
+              }
+              setTranscript((t) =>
+                t.map((turn) => (turn.id === turnId ? { ...turn, status: "done" as const, prose: { blocks: frame.blocks, proposalIds: ids } } : turn)),
+              );
+              break;
+            }
+            case "proposal": {
+              // Streamed independent of rung — `DinoComposer` renders this
+              // as a standalone `ProposalCard`.
+              setProposals((prev) => ({ ...prev, [frame.proposal.id]: frame.proposal }));
+              setTranscript((t) =>
+                t.map((turn) => (turn.id === turnId ? { ...turn, proposalIds: [...(turn.proposalIds ?? []), frame.proposal.id] } : turn)),
+              );
               break;
             }
             case "offer": {
@@ -238,9 +295,60 @@ export function DinoProvider<I extends string>({ client, initialState, catalog, 
     setTranscript((t) => t.map((x) => (x.id === turnId && x.status === "offered" ? { ...x, status: "dismissed" as const } : x)));
   }, []);
 
+  const approve = useCallback(
+    (id: string) => {
+      void (async () => {
+        try {
+          const outcome = await client.approve(id);
+          if (outcome.ok) {
+            setProposals((p) => ({ ...p, [outcome.proposal.id]: outcome.proposal }));
+            // Same freeze queue as every other patch batch — approving a
+            // proposal is never a bypass (Docs/06-runtime-design.md, "The
+            // tools inversion").
+            if (outcome.result.patches && outcome.result.patches.length > 0) {
+              drainOrQueue(outcome.result.patches as SurfacePatch<I>[]); // ActionResult.patches is I=string; widening in is sound (I extends string), same discipline as Docs/07-m1-boundary.md's freeze-queue casts.
+            }
+          } else if (outcome.proposal) {
+            setProposals((p) => ({ ...p, [outcome.proposal!.id]: outcome.proposal! }));
+          }
+        } catch (err) {
+          if (typeof console !== "undefined") console.warn(`dino: approve("${id}") failed`, err);
+        }
+      })();
+    },
+    [client, drainOrQueue],
+  );
+
+  const reject = useCallback(
+    (id: string) => {
+      void (async () => {
+        try {
+          const outcome = await client.reject(id);
+          if (outcome.ok) setProposals((p) => ({ ...p, [outcome.proposal.id]: outcome.proposal }));
+        } catch (err) {
+          if (typeof console !== "undefined") console.warn(`dino: reject("${id}") failed`, err);
+        }
+      })();
+    },
+    [client],
+  );
+
   const value = useMemo<DinoContextValue<I>>(
-    () => ({ state: history.state, catalog, layout, transcript, submitUtterance, makeContext, pushExternal, applyOffer, dismissOffer }),
-    [history.state, catalog, layout, transcript, submitUtterance, makeContext, pushExternal, applyOffer, dismissOffer],
+    () => ({
+      state: history.state,
+      catalog,
+      layout,
+      transcript,
+      submitUtterance,
+      makeContext,
+      pushExternal,
+      applyOffer,
+      dismissOffer,
+      proposals,
+      approve,
+      reject,
+    }),
+    [history.state, catalog, layout, transcript, submitUtterance, makeContext, pushExternal, applyOffer, dismissOffer, proposals, approve, reject],
   );
 
   return <DinoContext.Provider value={value as unknown as DinoContextValue<never>}>{children}</DinoContext.Provider>;

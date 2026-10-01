@@ -66,6 +66,12 @@ function fakeClient(frames: TurnFrame<Intent>[]): DinoClient<Intent> {
     async coldStart() {
       return null;
     },
+    async approve(id: string) {
+      return { ok: false, reason: "not_found", detail: `no proposal with id "${id}"` };
+    },
+    async reject(id: string) {
+      return { ok: false, reason: "not_found", detail: `no proposal with id "${id}"` };
+    },
   };
 }
 
@@ -145,7 +151,7 @@ describe("DinoProvider + DinoSurface", () => {
       return <p data-testid="prose">{turn?.prose ? turn.prose.blocks.map((b) => (b.kind === "paragraph" ? b.inline.map((s) => s.text).join("") : "")).join(" ") : "none"}</p>;
     }
     const frames: TurnFrame<Intent>[] = [
-      { kind: "prose", blocks: [{ kind: "paragraph", inline: [{ text: "You have three jars of paprika." }] }] },
+      { kind: "prose", blocks: [{ kind: "paragraph", inline: [{ text: "You have three jars of paprika." }] }], proposals: [] },
     ];
     render(
       <DinoProvider client={fakeClient(frames)} initialState={initialState()} catalog={catalog} layout={layout}>
@@ -199,7 +205,7 @@ describe("DinoProvider + DinoSurface", () => {
     }
     const frames: TurnFrame<Intent>[] = [
       { kind: "resolve", outcome: { mode: { choice: "RESTOCK", probabilities: { RESTOCK: 0.9 }, confidence: 0.9 }, rung: { choice: "text", probabilities: {}, confidence: 0.9 }, continuity: { choice: "extend", probabilities: {}, confidence: 0.9 }, scope: { choice: "pantry", probabilities: {}, confidence: 0.9 }, slots: {}, latencyMs: 5, modelVersion: "jev-1.13.0" } },
-      { kind: "prose", blocks: [{ kind: "paragraph", inline: [{ text: "ok" }] }] },
+      { kind: "prose", blocks: [{ kind: "paragraph", inline: [{ text: "ok" }] }], proposals: [] },
     ];
     render(
       <DinoProvider client={fakeClient(frames)} initialState={initialState()} catalog={catalog} layout={layout}>
