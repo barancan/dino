@@ -22,16 +22,9 @@ import { describe, it, expect } from "vitest";
 import { writeFileSync } from "node:fs";
 import { resolve as resolvePath, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-// NOT a package import: `examples/pantry/package.json` does not declare `@dino/eval`
-// as a dependency, and the hard constraint for this milestone forbids editing any
-// package.json ("if a dependency is genuinely missing, stop and say so" — noted in
-// the M5 report). A relative import reaches the real, already-tested source directly
-// — the SAME functions `packages/eval/src/curve.test.ts` and `classify.test.ts`
-// exercise offline — rather than duplicating the logic here. `@dino/core`/
-// `@dino/core/server` imports inside those files resolve normally: Node resolves a
-// bare specifier off the IMPORTING FILE's own location, and `packages/eval` has both
-// as real dependencies in its own node_modules.
-import { bucketize, recommendThreshold, renderReport, runClassificationEval } from "../../../packages/eval/src/index";
+// `@dino/eval` is a `workspace:*` devDependency of this example, so these are the SAME
+// functions `packages/eval/src/curve.test.ts` and `classify.test.ts` exercise offline.
+import { bucketize, recommendThreshold, renderReport, runClassificationEval } from "@dino/eval";
 import { hasLiveKey } from "./liveEnv";
 import { corpus } from "./corpus";
 
