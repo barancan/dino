@@ -1,3 +1,4 @@
+import type { IntentCriteria } from "../../contracts/intent";
 import type { SurfaceState } from "../../contracts/surface";
 import type { AnyTool } from "../../contracts/tool";
 
@@ -57,4 +58,46 @@ export function deriveScopeCandidates<I extends string>(
 
   const capped = ranked.slice(0, MAX_SCOPE_CANDIDATES);
   return [...capped, NO_SCOPE];
+}
+
+/**
+ * Task #22 (`Docs/06-runtime-design.md`, M5): the resolver's `scope` Choice used to send
+ * bare scope names (`{ pantry: null }`) — the same "literal reading" failure mode as the
+ * old rung question (`README.md`'s "Writing criteria"). Jev has no idea what "pantry" or
+ * "recipes" means beyond the label string.
+ *
+ * `what` comes from the DESCRIPTIONS of the tools that declare the scope — the developer
+ * already wrote these for the composer's tool listing, so a scope is self-documenting
+ * from the same source of truth rather than a second, parallel copy the developer has to
+ * keep in sync by hand. Multiple tools sharing a scope contribute distinct sentences,
+ * joined; `examples` is populated only when a tool's own description text supplies one
+ * (none of the pantry tools do today, so it stays empty — fabricating examples the tool
+ * author didn't write would be worse than omitting the field).
+ */
+export function describeScopeCandidates(
+  scopeCandidates: readonly string[],
+  tools: readonly AnyTool[],
+): Record<string, IntentCriteria> {
+  const byScope = new Map<string, string[]>();
+  for (const tool of tools) {
+    for (const scope of tool.scopes ?? []) {
+      const descriptions = byScope.get(scope) ?? [];
+      if (tool.description && !descriptions.includes(tool.description)) descriptions.push(tool.description);
+      byScope.set(scope, descriptions);
+    }
+  }
+
+  const out: Record<string, IntentCriteria> = {};
+  for (const candidate of scopeCandidates) {
+    if (candidate === NO_SCOPE) {
+      out[candidate] = "Not tied to any particular data scope.";
+      continue;
+    }
+    const descriptions = byScope.get(candidate);
+    // A scope can be a candidate purely from surface provenance (a prior
+    // turn's tool no longer configured this turn) — fall back to the bare
+    // label rather than claim a description that doesn't exist.
+    out[candidate] = descriptions && descriptions.length > 0 ? { what: descriptions.join(" ") } : candidate;
+  }
+  return out;
 }

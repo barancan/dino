@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 import { defineIntents } from "../../contracts/intent";
+import type { AnyTool } from "../../contracts/tool";
 import { buildQuestions, NO_TARGET } from "./questions";
 import { NO_SCOPE } from "./scope";
 
@@ -24,5 +26,26 @@ describe("buildQuestions", () => {
       [NO_SCOPE],
     );
     expect(Object.keys(q.slot_target!.criteria as object)).toEqual(["RecordList", NO_TARGET]);
+  });
+
+  it("builds the scope question's criteria from the declaring tools' own descriptions (task #22)", () => {
+    const pantryTool: AnyTool = {
+      name: "expiring_items",
+      kind: "fetch",
+      scopes: ["pantry"],
+      description: "Pantry items expiring within N days, soonest first.",
+      input: z.object({}),
+      run: async () => ({ records: [] }),
+    };
+    const q = buildQuestions(
+      intents,
+      { event: "x", surfaceMode: null, componentTypes: [], activeScope: null, recentIntents: [] },
+      ["pantry", NO_SCOPE],
+      [pantryTool],
+    );
+    expect(q.scope!.criteria).toEqual({
+      pantry: { what: "Pantry items expiring within N days, soonest first." },
+      [NO_SCOPE]: "Not tied to any particular data scope.",
+    });
   });
 });

@@ -2,16 +2,16 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import type { SurfaceState } from "../../contracts/surface";
 import type { AnyTool } from "../../contracts/tool";
-import { deriveScopeCandidates, NO_SCOPE } from "./scope";
+import { deriveScopeCandidates, describeScopeCandidates, NO_SCOPE } from "./scope";
 
 type Intent = "FIND" | "PLAN" | "RESTOCK";
 
-function tool(name: string, scopes: string[]): AnyTool {
+function tool(name: string, scopes: string[], description = ""): AnyTool {
   return {
     name,
     kind: "fetch",
     scopes,
-    description: "",
+    description,
     input: z.object({}),
     run: async () => ({ records: [] }),
   };
@@ -61,5 +61,34 @@ describe("deriveScopeCandidates", () => {
     };
     const candidates = deriveScopeCandidates(state, [tool("t", ["pantry"])]);
     expect(candidates).toEqual(["pantry", NO_SCOPE]);
+  });
+});
+
+describe("describeScopeCandidates", () => {
+  it("builds { what } criteria from the descriptions of the tools that declare the scope, not a bare label", () => {
+    const criteria = describeScopeCandidates(
+      ["pantry", NO_SCOPE],
+      [tool("expiring_items", ["pantry"], "Pantry items expiring within N days, soonest first.")],
+    );
+    expect(criteria.pantry).toEqual({ what: "Pantry items expiring within N days, soonest first." });
+    expect(criteria[NO_SCOPE]).toBe("Not tied to any particular data scope.");
+  });
+
+  it("joins distinct descriptions when more than one tool declares the same scope", () => {
+    const criteria = describeScopeCandidates(
+      ["pantry"],
+      [tool("search_pantry", ["pantry"], "Search the pantry by item name."), tool("expiring_items", ["pantry"], "Items expiring soon.")],
+    );
+    expect(criteria.pantry).toEqual({ what: "Search the pantry by item name. Items expiring soon." });
+  });
+
+  it("falls back to the bare scope label when no configured tool declares it (provenance-only scope)", () => {
+    const criteria = describeScopeCandidates(["recipes"], []);
+    expect(criteria.recipes).toBe("recipes");
+  });
+
+  it("never fabricates an examples field a tool's own description did not supply", () => {
+    const criteria = describeScopeCandidates(["pantry"], [tool("search_pantry", ["pantry"], "Search the pantry by item name.")]);
+    expect(criteria.pantry).not.toHaveProperty("examples");
   });
 });
