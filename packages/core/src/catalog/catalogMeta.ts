@@ -12,10 +12,29 @@ import type { Layout } from "../contracts/layout";
  * hardcoded `Mode` union, and with `forMode` renamed `forIntent` to match
  * this package's own vocabulary (`intents`, not `modes`).
  */
+/**
+ * `ComponentMeta.composable` default is `true` (the field's own doc
+ * comment, `contracts/component.ts`) — `composable === false` is the only
+ * value that marks chrome. One predicate, used by both `composable()` and
+ * `forIntent()` below, and by `createCatalogValidator`'s `validateProps` —
+ * the single source `Docs/06-runtime-design.md`'s "Fixing the four smells"
+ * asks for so "never offered" and "never placed" can't drift apart (M4).
+ */
+function isComposable<I extends string>(spec: ComponentMeta<I>): boolean {
+  return spec.composable !== false;
+}
+
 export interface CatalogMeta<I extends string = string> {
   list(): ComponentMeta<I>[];
   get(type: string): ComponentMeta<I> | undefined;
-  /** Every catalog entry whose `modes` includes this intent. */
+  /** Every catalog entry whose `composable !== false` (default `true`) —
+   *  chrome (`composable: false`) excluded. The one source `forIntent`
+   *  (the composer's catalog listing) and `createCatalogValidator`'s
+   *  `validateProps` (the `addComponent` rejection) both read (M4). */
+  composable(): ComponentMeta<I>[];
+  /** Every catalog entry whose `modes` includes this intent AND is
+   *  composable — chrome never appears as a model option, for any intent
+   *  (M4: `ComponentMeta.composable === false`, "Fixing the four smells"). */
   forIntent(intent: I): ComponentMeta<I>[];
 }
 
@@ -38,7 +57,8 @@ export function createCatalogMeta<I extends string = string>(
   return {
     list: () => [...byType.values()],
     get: (type) => byType.get(type),
-    forIntent: (intent) => [...byType.values()].filter((spec) => spec.modes.includes(intent)),
+    composable: () => [...byType.values()].filter(isComposable),
+    forIntent: (intent) => [...byType.values()].filter((spec) => spec.modes.includes(intent) && isComposable(spec)),
   };
 }
 
@@ -61,6 +81,17 @@ export function createCatalogValidator<I extends string = string>(catalog: Catal
     validateProps(type, props) {
       const spec = catalog.get(type);
       if (!spec) return { ok: false, error: `unknown component type "${type}"` };
+      // M4: chrome (`composable: false`) is rejected here exactly like an
+      // unknown type — same shape, same code path, same "fail closed"
+      // discipline (`Docs/06-runtime-design.md`, "Fixing the four smells").
+      // `applyAddComponent`/`applyUpdateProps` (`surface/reducer.ts`) both
+      // route through this one function, so this blocks the composer (or
+      // anything else driving patches) from ever placing OR reconfiguring
+      // chrome — only `coldStart`/the developer's own initial `SurfaceState`
+      // can put one in the tree.
+      if (!isComposable(spec)) {
+        return { ok: false, error: `component type "${type}" is not composable — it is chrome, never placed by the composer` };
+      }
       const result = spec.propsSchema.safeParse(props);
       return result.success ? { ok: true } : { ok: false, error: result.error.message };
     },
