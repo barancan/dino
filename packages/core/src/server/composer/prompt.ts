@@ -48,8 +48,10 @@ function catalogEntry<I extends string>(spec: ComponentMeta<I>) {
   };
 }
 
-function toolEntry(tool: AnyTool): { name: string; description: string; scopes: readonly string[] } {
-  return { name: tool.name, description: tool.description, scopes: tool.scopes };
+function toolEntry(tool: AnyTool): { name: string; description: string; scopes: readonly string[]; kind: "fetch" | "action" } {
+  // M3: `ActionTool.scopes` is optional (unlike `FetchTool.scopes`) — an
+  // action tool with none declared just never narrows for any scope.
+  return { name: tool.name, description: tool.description, scopes: tool.scopes ?? [], kind: tool.kind };
 }
 
 function regionEntries(layout: Layout) {
@@ -83,11 +85,12 @@ function buildTextPrompt<I extends string>(input: BuildSystemPromptInput<I>): st
     "Hard rules, in order:",
     "1. If the request needs data you were not already given, call one of the fetch tools below before you answer. Do not guess at data you could have fetched.",
     '2. Every span of text that states a fact from fetched data must carry `source`: a SourceRef object copied EXACTLY from the records a fetch tool returned (sourceId, recordId, label, href). Never invent one.',
-    `3. You MUST call the "${PROSE_TOOL_NAME}" tool exactly once with your full answer, on the turn it is offered to you. Do not respond in plain text — a text-only reply cannot reach the user and is treated as a failure.`,
+    '3. A tool whose "kind" below is "action" does NOT execute when you call it — it only creates a proposal awaiting a human\'s explicit approval. Never tell the user something was done, changed, or bought because you called an action tool; say it was PROPOSED and is awaiting approval.',
+    `4. You MUST call the "${PROSE_TOOL_NAME}" tool exactly once with your full answer, on the turn it is offered to you. Do not respond in plain text — a text-only reply cannot reach the user and is treated as a failure.`,
     "",
     `Voice: ${input.principles.voice}`,
     "",
-    "Fetch tools available this turn:",
+    "Tools available this turn (kind: fetch tools return data; action tools only PROPOSE, see rule 3):",
     JSON.stringify(input.tools.map(toolEntry), null, 2),
   ].join("\n");
 }
@@ -115,14 +118,15 @@ function buildPatchPrompt<I extends string>(input: BuildSystemPromptInput<I>): s
     "5. Component ids you invent must be short, stable, kebab-case strings unique within the surface. When updating an existing component, reuse its existing id exactly.",
     `6. Every component you add or move must target one of this surface's declared regions, whichever description fits the content: ${JSON.stringify(regions, null, 2)}.`,
     ...cardRule,
-    `7. You MUST call the "${COMPOSE_TOOL_NAME}" tool exactly once with your full batch of patches, on the turn it is offered to you. Do not respond in plain text — a text-only reply cannot be applied to the surface and is treated as a failure.`,
+    '7. A tool whose "kind" below is "action" does NOT execute when you call it — it only creates a proposal awaiting a human\'s explicit approval. Never emit a patch that shows something as already changed because you called an action tool; the surface reflects an approved action only after the user approves it.',
+    `8. You MUST call the "${COMPOSE_TOOL_NAME}" tool exactly once with your full batch of patches, on the turn it is offered to you. Do not respond in plain text — a text-only reply cannot be applied to the surface and is treated as a failure.`,
     "",
     `Voice: ${input.principles.voice}`,
     "",
     "Catalog:",
     JSON.stringify(entries, null, 2),
     "",
-    "Fetch tools available this turn:",
+    "Tools available this turn (kind: fetch tools return data; action tools only PROPOSE, see rule 7):",
     JSON.stringify(input.tools.map(toolEntry), null, 2),
   ].join("\n");
 }

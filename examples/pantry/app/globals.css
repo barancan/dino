@@ -35,3 +35,47 @@ main {
   font-size: 0.75rem;
   cursor: pointer;
 }
+
+/* M3: RecipeCard (components/RecipeCard.tsx) — example-owned, same as
+   PantryTable's plan-meals row above. */
+.recipe-card {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--dino-spacing-unit) * 3);
+  border: 1px solid var(--dino-color-border);
+  border-radius: var(--dino-radius-card);
+  padding: calc(var(--dino-spacing-unit) * 4);
+}
+.recipe-card-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: calc(var(--dino-spacing-unit) * 2);
+}
+.recipe-card-title {
+  margin: 0;
+}
+.recipe-card-minutes {
+  color: var(--dino-color-content-tertiary);
+  font-size: 0.8125rem;
+}
+.recipe-card-ingredients {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--dino-spacing-unit) * 1.5);
+  font-size: 0.875rem;
+}
+.recipe-card-cook {
+  align-self: flex-start;
+  border-radius: var(--dino-radius-pill);
+  border: none;
+  background: var(--dino-color-content-primary);
+  color: var(--dino-color-background);
+  padding: calc(var(--dino-spacing-unit) * 2) calc(var(--dino-spacing-unit) * 4);
+  font-size: 0.875rem;
+  font-weight: 500;
+  cursor: pointer;
+}

@@ -8,14 +8,16 @@ import { pantryTableMeta } from "./components/PantryTable.meta";
 import { answerMeta } from "./components/Answer.meta";
 import { stockTileMeta } from "./components/StockTile.meta";
 import { recipeListMeta } from "./components/RecipeList.meta";
-import { searchPantry, expiringWithinDays, toDataRecord } from "./lib/pantry";
+import { recipeCardMeta } from "./components/RecipeCard.meta";
+import { searchPantry, expiringWithinDays, getPantryItem, adjustStock, toDataRecord } from "./lib/pantry";
 import { searchRecipes, toDataRecord as toRecipeDataRecord } from "./lib/recipes";
+import { addToShoppingList } from "./lib/shoppingList";
 
 /** Exported (not just the built `dino` instance) so the integration tests
  *  can reconstruct an equivalent `Dino` with a fake transport wired into
  *  `models.classifier`/`models.composer`, instead of the real
  *  env-var-sourced keys — see `dino.turn.integration.test.ts`. */
-export const catalogMeta = createCatalogMeta([pantryTableMeta, answerMeta, stockTileMeta, recipeListMeta]);
+export const catalogMeta = createCatalogMeta([pantryTableMeta, answerMeta, stockTileMeta, recipeListMeta, recipeCardMeta]);
 
 export const searchPantryTool = defineTool({
   name: "search_pantry",
@@ -44,6 +46,62 @@ export const searchRecipesTool = defineTool({
   run: async (input) => ({ records: searchRecipes(input.ingredientNames).map(toRecipeDataRecord) }),
 });
 
+/**
+ * M3's two action tools (`Docs/06-runtime-design.md`'s M3 row). Neither
+ * `run` is ever wired to the model — a `tool_use` of either becomes an
+ * `ActionProposal` instead (`packages/core/src/server/composer/loop.ts`);
+ * `run` is called ONLY by `dino.proposals.approve(id)`, after an explicit
+ * human approval. `RecipeCard.cook` (`components/RecipeCard.meta.ts`) is
+ * what drives `adjust_stock` — one call per ingredient.
+ */
+export const adjustStockTool = defineTool({
+  name: "adjust_stock",
+  kind: "action" as const,
+  scopes: ["pantry"],
+  description:
+    "Adjust a pantry item's quantity by a signed delta — negative to use some up, positive to add some (e.g. after shopping). Clamped at 0. itemId must be a real pantry item id, e.g. from search_pantry.",
+  input: z.object({ itemId: z.string(), delta: z.number() }),
+  reversible: true,
+  summarize: (input) => {
+    const item = getPantryItem(input.itemId);
+    const name = item?.name ?? input.itemId;
+    const sign = input.delta > 0 ? "+" : "";
+    return `Change ${name} by ${sign}${input.delta}`;
+  },
+  run: async (input) => {
+    const updated = adjustStock(input.itemId, input.delta);
+    if (!updated) {
+      return { ok: false, detail: `no pantry item with id "${input.itemId}"` };
+    }
+    return {
+      ok: true,
+      detail: `${updated.name} is now ${updated.qty} ${updated.unit}`,
+      patches: [
+        {
+          op: "updateData" as const,
+          path: `/records/pantry/${updated.id}`,
+          value: { qty: updated.qty, unit: updated.unit, expiresAt: updated.expiresAt, location: updated.location },
+          sources: [{ sourceId: "search_pantry", recordId: updated.id, label: updated.name }],
+        },
+      ],
+    };
+  },
+});
+
+export const addToShoppingListTool = defineTool({
+  name: "add_to_shopping_list",
+  kind: "action" as const,
+  scopes: ["pantry"],
+  description: "Add an item and quantity to the shopping list.",
+  input: z.object({ itemName: z.string(), qty: z.number() }),
+  reversible: false,
+  summarize: (input) => `Add ${input.qty} × ${input.itemName} to the shopping list`,
+  run: async (input) => {
+    const entry = addToShoppingList(input.itemName, input.qty);
+    return { ok: true, detail: `Added ${entry.qty} × ${entry.itemName} to the shopping list` };
+  },
+});
+
 export const principles: DinoConfig<Intent>["principles"] = {
   voice: "A quiet kitchen assistant. Lead with what is expiring. Never show more than one table at once.",
   layout,
@@ -67,7 +125,10 @@ export const principles: DinoConfig<Intent>["principles"] = {
  * inference in its path.
  */
 async function pantryColdStart(ctx: ColdStartContext<Intent>) {
-  const tool = ctx.tools.find((t) => t.name === "expiring_items");
+  // M3: `ctx.tools` is now `AnyTool[]` (fetch AND action tools) — narrow to
+  // the fetch tool explicitly so `tool.run` resolves to `FetchTool.run`'s
+  // `{ records }` shape, not `ActionTool.run`'s `ActionResult`.
+  const tool = ctx.tools.find((t): t is Extract<(typeof ctx.tools)[number], { kind: "fetch" }> => t.kind === "fetch" && t.name === "expiring_items");
   if (!tool) return null;
   const { records } = await tool.run({ days: 7 }, {});
 
@@ -127,7 +188,7 @@ export const dino = createDino({
     classifier: { provider: "typesafe", apiKey: process.env.TYPESAFE_API_KEY ?? "", model: "jev-1.13.0" },
     composer: { provider: "anthropic", apiKey: process.env.ANTHROPIC_API_KEY ?? "", model: "claude-opus-5" },
   },
-  tools: [searchPantryTool, expiringItemsTool, searchRecipesTool],
+  tools: [searchPantryTool, expiringItemsTool, searchRecipesTool, adjustStockTool, addToShoppingListTool],
   principles,
   coldStart: pantryColdStart,
 });

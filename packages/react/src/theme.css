@@ -257,6 +257,91 @@
   color: var(--dino-color-content-secondary);
 }
 
+/* ---- M3: ProposalCard — standalone cards (turn.proposalIds) and the
+   chip row under a prose answer (turn.prose.proposalIds). ---- */
+.dino-composer-proposal-cards,
+.dino-composer-proposal-chips {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--dino-spacing-unit) * 2);
+  margin-top: calc(var(--dino-spacing-unit) * 2);
+}
+.dino-proposal-card {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--dino-spacing-unit) * 1);
+  border: 1px solid var(--dino-color-border);
+  border-radius: var(--dino-radius-card-sm);
+  padding: calc(var(--dino-spacing-unit) * 3);
+  background: var(--dino-color-background);
+}
+.dino-proposal-card-pending {
+  border-color: var(--dino-color-content-primary);
+}
+.dino-proposal-card-failed {
+  border-color: var(--dino-color-status-critical);
+}
+.dino-proposal-card-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: calc(var(--dino-spacing-unit) * 2);
+}
+.dino-proposal-card-summary {
+  font-size: 0.875rem;
+  font-weight: 500;
+  margin: 0;
+}
+.dino-proposal-card-status {
+  flex-shrink: 0;
+  border-radius: var(--dino-radius-pill);
+  padding: 0 calc(var(--dino-spacing-unit) * 2);
+  font-size: 0.6875rem;
+  color: var(--dino-color-content-tertiary);
+}
+.dino-proposal-card-status-proposed {
+  color: var(--dino-color-status-warning);
+}
+.dino-proposal-card-status-executed {
+  color: var(--dino-color-status-good);
+}
+.dino-proposal-card-status-rejected,
+.dino-proposal-card-status-failed {
+  color: var(--dino-color-status-critical);
+}
+.dino-proposal-card-meta {
+  color: var(--dino-color-content-tertiary);
+  font-size: 0.75rem;
+  margin: 0;
+}
+.dino-proposal-card-detail {
+  color: var(--dino-color-status-critical);
+  font-size: 0.75rem;
+  margin: 0;
+}
+.dino-proposal-card-actions {
+  display: flex;
+  gap: calc(var(--dino-spacing-unit) * 2);
+  margin-top: calc(var(--dino-spacing-unit) * 1);
+}
+.dino-proposal-card-approve,
+.dino-proposal-card-reject {
+  border-radius: var(--dino-radius-pill);
+  padding: calc(var(--dino-spacing-unit) * 1.5) calc(var(--dino-spacing-unit) * 3);
+  font-size: 0.8125rem;
+  cursor: pointer;
+  border: 1px solid var(--dino-color-border);
+}
+.dino-proposal-card-approve {
+  background: var(--dino-color-content-primary);
+  color: var(--dino-color-background);
+  border-color: var(--dino-color-content-primary);
+}
+.dino-proposal-card-reject {
+  background: transparent;
+  color: var(--dino-color-content-secondary);
+}
+
 .dino-degraded {
   display: flex;
   flex-direction: column;

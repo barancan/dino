@@ -46,7 +46,8 @@ export function deriveScopeCandidates<I extends string>(
 
   const seen = new Set(ranked);
   for (const tool of tools) {
-    for (const scope of tool.scopes) {
+    // M3: `ActionTool.scopes` is optional, unlike `FetchTool.scopes`.
+    for (const scope of tool.scopes ?? []) {
       if (!seen.has(scope)) {
         seen.add(scope);
         ranked.push(scope);

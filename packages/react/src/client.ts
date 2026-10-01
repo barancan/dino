@@ -1,4 +1,14 @@
-import { readNdjson, type InputEvent, type IntentSet, type SurfaceState, type TurnFrame } from "@dino/core";
+import {
+  readNdjson,
+  approveOutcomeSchema,
+  rejectOutcomeSchema,
+  type ApproveOutcome,
+  type InputEvent,
+  type IntentSet,
+  type RejectOutcome,
+  type SurfaceState,
+  type TurnFrame,
+} from "@dino/core";
 import type { ReactCatalog } from "./catalog";
 
 /**
@@ -29,6 +39,14 @@ export interface DinoClient<I extends string> {
    *  for a client-only host, or any host that isn't already running on the
    *  same process as `@dino/core/server`. */
   coldStart(): Promise<SurfaceState<I> | null>;
+  /** POST .../proposals/:id/approve — the HTTP half of
+   *  `dino.proposals.approve(id)` (`server/dino.ts`). Never throws for an
+   *  ordinary failure (unknown id, already decided, `run` threw) — those
+   *  come back as `{ ok: false, reason, detail }`, parsed by the SAME
+   *  `approveOutcomeSchema` the server's response body is shaped by. */
+  approve(id: string): Promise<ApproveOutcome>;
+  /** POST .../proposals/:id/reject. */
+  reject(id: string): Promise<RejectOutcome>;
 }
 
 export function createDinoClient<I extends string>(config: DinoClientConfig<I>): DinoClient<I> {
@@ -58,5 +76,17 @@ export function createDinoClient<I extends string>(config: DinoClientConfig<I>):
     return (body ?? null) as SurfaceState<I> | null;
   }
 
-  return { intents: config.intents, catalog: config.catalog, turn, coldStart };
+  async function approve(id: string): Promise<ApproveOutcome> {
+    const response = await fetchImpl(`${config.endpoint}/proposals/${encodeURIComponent(id)}/approve`, { method: "POST" });
+    const body: unknown = await response.json();
+    return approveOutcomeSchema.parse(body);
+  }
+
+  async function reject(id: string): Promise<RejectOutcome> {
+    const response = await fetchImpl(`${config.endpoint}/proposals/${encodeURIComponent(id)}/reject`, { method: "POST" });
+    const body: unknown = await response.json();
+    return rejectOutcomeSchema.parse(body);
+  }
+
+  return { intents: config.intents, catalog: config.catalog, turn, coldStart, approve, reject };
 }

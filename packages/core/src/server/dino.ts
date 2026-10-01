@@ -17,11 +17,12 @@ import {
 } from "../contracts";
 import type { SurfaceState } from "../contracts/surface";
 import type { Layout } from "../contracts/layout";
-import type { AnyTool } from "../contracts/tool";
+import type { AnyTool, ActionProposal, ApproveOutcome, RejectOutcome } from "../contracts/tool";
 import type { PatchValidator } from "../contracts/component";
 import { createJevCaller, resolveIntent, NO_SCOPE, DEFAULT_THRESHOLDS, type ThresholdConfig } from "./resolver";
 import { composeLoop } from "./composer/loop";
 import { ANTHROPIC_MODELS } from "./models";
+import { createProposalStore } from "./proposals";
 
 export type { TurnFrame, TurnFailureReason };
 
@@ -79,6 +80,14 @@ export interface ColdStartContext<I extends string> {
   catalog: CatalogMeta<I>;
 }
 
+/**
+ * FROZEN (M3, 2026-10-01) — see `Docs/06-runtime-design.md` and
+ * `Docs/08-actions-and-freeze.md`. A further change to this shape needs an
+ * ADR (ADR 0008: "`DinoConfig`, `ComposeFrame` and `AnyTool` freeze at M3,
+ * not before"). `tools: readonly AnyTool[]` now admits `ActionTool`s — that
+ * widened on `AnyTool`'s own side, not here; this interface's own fields
+ * are unchanged since M2's snapshot (`dino.types.test.ts`).
+ */
 export interface DinoConfig<I extends string> {
   intents: IntentSet<I>;
   catalog: CatalogMeta<I>;
@@ -109,6 +118,16 @@ export interface Dino<I extends string> {
   turn(event: InputEvent, state: SurfaceState<I> | null, recent: readonly I[]): AsyncGenerator<TurnFrame<I>>;
   /** Deterministic, no model, no classifier call — see `DinoConfig.coldStart`. */
   coldStart(): Promise<SurfaceState<I> | null>;
+  /** M3: `approve` is the ONLY caller of `ActionTool.run` anywhere in this
+   *  package — reached only here, or by `POST /proposals/:id/approve`
+   *  (`handlers`, below). `reject` runs nothing; rejected proposals are
+   *  recorded, not discarded. Not generic over `I` — `ActionProposal` isn't
+   *  (`Docs/08-actions-and-freeze.md`). */
+  proposals: {
+    approve(id: string): Promise<ApproveOutcome>;
+    reject(id: string): RejectOutcome;
+    get(id: string): ActionProposal | undefined;
+  };
   intents: IntentSet<I>;
   catalog: CatalogMeta<I>;
   validator: PatchValidator;
@@ -194,6 +213,11 @@ export function createDino<I extends string>(config: DinoConfig<I>): Dino<I> {
   };
   const thresholds = config.principles.thresholds ?? DEFAULT_THRESHOLDS;
   const escalation = config.principles.escalation ?? DEFAULT_ESCALATION;
+  // M3: one store per `Dino<I>` instance, in-memory (the milestone's
+  // explicit scope — "a persistent ProposalStore" is deferred). `turn()`'s
+  // composer loop only ever calls `.create`; `.approve`/`.reject`/`.get`
+  // are reached through `proposals` below and the HTTP handlers.
+  const proposalStore = createProposalStore(config.tools);
 
   async function resolve(event: InputEvent, state: SurfaceState<I> | null, recent: readonly I[]): Promise<ResolveOutcome<I>> {
     return resolveIntent(event, state, recent, {
@@ -224,10 +248,13 @@ export function createDino<I extends string>(config: DinoConfig<I>): Dino<I> {
     const primary = gated.kind === "result" ? gated.result.primary : "text";
     const effectiveRung: Rung = primary === "text" ? "text" : outcome.rung.choice;
 
-    // Scope pre-selection: a confident scope narrows the fetch-tool list; a
-    // hesitant one narrows nothing (Docs/06-runtime-design.md).
+    // Scope pre-selection: a confident scope narrows the tool list (fetch
+    // AND action tools alike); a hesitant one narrows nothing
+    // (Docs/06-runtime-design.md). `ActionTool.scopes` is optional, unlike
+    // `FetchTool.scopes` — an undeclared-scope action tool only survives a
+    // confident narrow when nothing else does either.
     const confidentScope = outcome.scope.confidence >= thresholds.scope.confidence && outcome.scope.choice !== NO_SCOPE;
-    const narrowed = confidentScope ? config.tools.filter((t) => t.scopes.includes(outcome.scope.choice)) : [];
+    const narrowed = confidentScope ? config.tools.filter((t) => (t.scopes ?? []).includes(outcome.scope.choice)) : [];
     const toolsForTurn = narrowed.length > 0 ? narrowed : config.tools;
 
     for await (const frame of composeLoop<I>({
@@ -239,6 +266,7 @@ export function createDino<I extends string>(config: DinoConfig<I>): Dino<I> {
       principles: { voice: config.principles.voice },
       layout,
       tools: toolsForTurn,
+      proposals: proposalStore,
       apiKey: config.models.composer.apiKey,
       model: config.models.composer.model,
       fetchImpl: config.models.composer.fetch,
@@ -290,6 +318,32 @@ export function createDino<I extends string>(config: DinoConfig<I>): Dino<I> {
       const stream = ndjsonStream(turn(event, state as SurfaceState<I> | null, recentIntents));
       return new Response(stream, { status: 200, headers: { "content-type": "application/x-ndjson" } });
     }
+
+    // M3: proposal routes. Never a 500 for an unknown id — a typed failure
+    // body with a 404/409, same "failures are values" discipline as every
+    // TurnFrame failure (Docs/decisions/0002-jev-direct.md).
+    const approveMatch = req.method === "POST" && url.pathname.match(/\/proposals\/([^/]+)\/approve$/);
+    if (approveMatch) {
+      const id = decodeURIComponent(approveMatch[1]!);
+      const outcome = await proposalStore.approve(id);
+      return Response.json(outcome, { status: outcome.ok ? 200 : outcome.reason === "not_found" ? 404 : 409 });
+    }
+    const rejectMatch = req.method === "POST" && url.pathname.match(/\/proposals\/([^/]+)\/reject$/);
+    if (rejectMatch) {
+      const id = decodeURIComponent(rejectMatch[1]!);
+      const outcome = proposalStore.reject(id);
+      return Response.json(outcome, { status: outcome.ok ? 200 : outcome.reason === "not_found" ? 404 : 409 });
+    }
+    const getMatch = req.method === "GET" && url.pathname.match(/\/proposals\/([^/]+)$/);
+    if (getMatch) {
+      const id = decodeURIComponent(getMatch[1]!);
+      const proposal = proposalStore.get(id);
+      if (!proposal) {
+        return Response.json({ ok: false, reason: "not_found", detail: `no proposal with id "${id}"` }, { status: 404 });
+      }
+      return Response.json({ ok: true, proposal }, { status: 200 });
+    }
+
     return Response.json({ error: "not found" }, { status: 404 });
   }
 
@@ -297,6 +351,7 @@ export function createDino<I extends string>(config: DinoConfig<I>): Dino<I> {
     resolve,
     turn,
     coldStart,
+    proposals: { approve: proposalStore.approve, reject: proposalStore.reject, get: proposalStore.get },
     intents: config.intents,
     catalog: config.catalog,
     validator,

@@ -6,7 +6,7 @@ import type { IntentResult } from "../../contracts/intent";
 import type { SurfacePatch, SurfaceState, Rung } from "../../contracts/surface";
 import type { Layout } from "../../contracts/layout";
 import type { ProseBlock } from "../../contracts/frame";
-import type { AnyTool } from "../../contracts/tool";
+import type { ActionProposal, ActionTool, AnyTool } from "../../contracts/tool";
 import { applyBatch } from "../../surface/reducer";
 import { ANTHROPIC_MODELS, resolveThinking } from "../models";
 import {
@@ -41,6 +41,17 @@ import { buildSystemPrompt, buildUserMessage } from "./prompt";
  * (`Docs/07-m1-boundary.md`). `card` additionally gets a STRUCTURALLY
  * narrower patch grammar (`composeToolJsonSchemaForCard`) with no
  * `removeComponent`/`moveComponent`/`setMode` variant to call at all.
+ *
+ * M3: `input.tools` may now include `ActionTool`s alongside `FetchTool`s —
+ * both are offered to the model identically (name/description/input_schema,
+ * `strict: true`, no `eager_input_streaming`). The one asymmetry is in how
+ * their `tool_use` is handled below: a fetch tool's `run` is called inline,
+ * same as always; an action tool's `tool_use` instead creates an
+ * `ActionProposal` via `input.proposals.create(...)` and streams a
+ * `"proposal"` frame — `ActionTool.run` is NEVER called from this file.
+ * That is the whole structural argument the "tools inversion" rests on; see
+ * `Docs/08-actions-and-freeze.md` for the full statement and
+ * `loop.invariant.test.ts` for the static check that enforces it.
  */
 export const LIMITS = {
   maxIterations: 4,
@@ -66,6 +77,12 @@ export type ComposeFailureReason =
    *  three-rung gate, wired"). */
   | "rung_restricted";
 
+/**
+ * FROZEN (M3, 2026-10-01) — see `Docs/06-runtime-design.md` and
+ * `Docs/08-actions-and-freeze.md`. A further change to this union's shape
+ * needs an ADR (ADR 0008: "`DinoConfig`, `ComposeFrame` and `AnyTool`
+ * freeze at M3, not before").
+ */
 export type ComposeFrame<I extends string = string> =
   | { kind: "tool_call"; name: string; input: unknown }
   | { kind: "tool_result"; name: string; recordCount: number }
@@ -73,9 +90,17 @@ export type ComposeFrame<I extends string = string> =
   /** A progressive, best-effort preview — NEVER committed to history. Only
    *  the final `"patches"` frame is authoritative. */
   | { kind: "skeleton"; patches: SurfacePatch<I>[] }
+  /** M3: one `ActionTool` `tool_use` became a proposal — streamed the
+   *  instant it's created, in EVERY rung (a `text` turn may propose an
+   *  action just as easily as a `card`/`takeover` one). Never a signal
+   *  that anything executed — `ActionTool.run` is not called here. */
+  | { kind: "proposal"; proposal: ActionProposal }
   /** Rung `text`: the canvas is untouched; `dino.ts`'s `turn()` forwards
-   *  this straight through, never rewriting it into `"offer"`. */
-  | { kind: "prose"; blocks: ProseBlock[] }
+   *  this straight through, never rewriting it into `"offer"`. `proposals`
+   *  collects every `ActionProposal` created during THIS turn so a plain
+   *  answer can carry approval chips — this is what the old `inline` rung
+   *  was ever for (`Docs/decisions/0009-a-runtime-not-an-app.md`). */
+  | { kind: "prose"; blocks: ProseBlock[]; proposals: ActionProposal[] }
   | { kind: "patches"; patches: SurfacePatch<I>[] }
   | { kind: "failure"; reason: ComposeFailureReason; detail: string };
 
@@ -91,9 +116,14 @@ export interface ComposeLoopInput<I extends string> {
   principles: { voice: string };
   layout: Layout;
   /** Already scope-narrowed by the caller (resolver scope classification
-   *  narrows the fetch-tool list; a hesitant scope narrows nothing — see
-   *  `dino.ts`'s `turn()`). */
+   *  narrows the tool list offered this turn, fetch AND action tools
+   *  alike; a hesitant scope narrows nothing — see `dino.ts`'s `turn()`). */
   tools: readonly AnyTool[];
+  /** M3: where an action `tool_use` becomes an `ActionProposal` — the ONLY
+   *  thing this loop does with an action tool. `dino.ts` passes its
+   *  `createProposalStore(config.tools)` here; tests can pass a narrower
+   *  stub since the loop only ever calls `.create(...)`. */
+  proposals: { create(tool: ActionTool, params: unknown, summary: string): ActionProposal };
   apiKey: string;
   model: string;
   fetchImpl?: typeof fetch;
@@ -194,7 +224,11 @@ export async function* composeLoop<I extends string>(input: ComposeLoopInput<I>)
     // progressively render onto a canvas it isn't touching).
     ...(isText ? {} : { eager_input_streaming: true }),
   };
-  const fetchToolDefs: Anthropic.Tool[] = input.tools.map((tool) => ({
+  // M3: fetch AND action tools are offered identically here — the
+  // asymmetry is only in how their tool_use is handled below. Neither gets
+  // `eager_input_streaming` (that's the emit tool's own preview mechanism
+  // only), so an action tool's wire schema never carries it.
+  const offeredToolDefs: Anthropic.Tool[] = input.tools.map((tool) => ({
     name: tool.name,
     description: tool.description,
     input_schema: toStrictJsonSchema(tool.input) as Anthropic.Tool.InputSchema,
@@ -215,6 +249,10 @@ export async function* composeLoop<I extends string>(input: ComposeLoopInput<I>)
   const thinking = resolveThinking(modelOption);
 
   let toolErrorCount = 0;
+  // Every ActionProposal created during this turn, across every iteration —
+  // attached to the final "prose" frame (rung text only) so a plain answer
+  // can carry approval chips alongside the sentence that proposed them.
+  const turnProposals: ActionProposal[] = [];
   const deadline = Date.now() + LIMITS.totalDeadlineMs;
 
   for (let iteration = 1; iteration <= LIMITS.maxIterations; iteration++) {
@@ -226,7 +264,7 @@ export async function* composeLoop<I extends string>(input: ComposeLoopInput<I>)
     // Termination is structural: on the last iteration only the emit tool
     // is offered, so the model CANNOT call anything else.
     const isLast = iteration === LIMITS.maxIterations;
-    const toolsForRequest = isLast ? [emitTool] : [...fetchToolDefs, emitTool];
+    const toolsForRequest = isLast ? [emitTool] : [...offeredToolDefs, emitTool];
 
     const stream = client.messages.stream({
       model: input.model,
@@ -299,7 +337,7 @@ export async function* composeLoop<I extends string>(input: ComposeLoopInput<I>)
           };
           return;
         }
-        yield { kind: "prose", blocks };
+        yield { kind: "prose", blocks, proposals: turnProposals };
         return;
       }
 
@@ -367,6 +405,28 @@ export async function* composeLoop<I extends string>(input: ComposeLoopInput<I>)
         yield { kind: "tool_error", name: block.name, error };
         continue;
       }
+
+      if (tool.kind === "action") {
+        // The tools inversion: an action `tool_use` becomes a proposal —
+        // NEVER a call to `tool.run`. The only caller of `ActionTool.run`
+        // in this whole package is `server/proposals.ts`'s `approve`,
+        // reached only via `dino.proposals.approve(id)` /
+        // `POST /proposals/:id/approve` (Docs/08-actions-and-freeze.md).
+        const summary = tool.summarize(parsedInput.data);
+        const proposal = input.proposals.create(tool, parsedInput.data, summary);
+        turnProposals.push(proposal);
+        toolResults.push({
+          type: "tool_result",
+          tool_use_id: block.id,
+          content: `Proposed as ${proposal.id}: ${summary}. Awaiting user approval; do not assume it happened.`,
+        });
+        yield { kind: "proposal", proposal };
+        continue;
+      }
+
+      // tool.kind === "fetch" here (AnyTool = FetchTool | ActionTool, and
+      // the action branch above always `continue`s) — the ONLY `.run(` call
+      // this file makes on a tool.
       try {
         const result = await tool.run(parsedInput.data, {});
         toolResults.push({ type: "tool_result", tool_use_id: block.id, content: JSON.stringify(result.records) });

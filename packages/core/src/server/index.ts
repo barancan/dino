@@ -17,6 +17,7 @@ export {
   type HealthStatus,
 } from "./dino";
 export { defineTool } from "./tool";
+export { createProposalStore, type ProposalStore } from "./proposals";
 export { ANTHROPIC_MODELS, resolveThinking, type ModelOption } from "./models";
 export * from "./resolver";
 export * from "./composer";
