@@ -8,8 +8,9 @@ import { pantryTableSpec } from "./PantryTable";
 import { answerSpec } from "./Answer";
 import { stockTileSpec } from "./StockTile";
 import { recipeListSpec } from "./RecipeList";
+import { recipeCardSpec } from "./RecipeCard";
 
-const catalog = createReactCatalog([pantryTableSpec, answerSpec, stockTileSpec, recipeListSpec]);
+const catalog = createReactCatalog([pantryTableSpec, answerSpec, stockTileSpec, recipeListSpec, recipeCardSpec]);
 
 // `I` is inferred from `intents`/`catalog` here too — never annotated.
 const client = createDinoClient({ endpoint: "/api/dino", intents, catalog });

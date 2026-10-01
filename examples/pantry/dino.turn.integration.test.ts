@@ -1,12 +1,17 @@
+import { readFileSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { applyBatch, createCatalogMeta, createCatalogValidator, dispatchManipulation, isIntentFailure, type SurfaceState, type TurnFrame } from "@dino/core";
 import { COMPOSE_TOOL_NAME, PROSE_TOOL_NAME, createDino } from "@dino/core/server";
 import { intents, type Intent } from "./dino.intents";
 import { layout } from "./dino.layout";
-import { catalogMeta, dino, principles, searchPantryTool, expiringItemsTool, searchRecipesTool } from "./dino.config";
+import { catalogMeta, dino, principles, searchPantryTool, expiringItemsTool, searchRecipesTool, adjustStockTool, addToShoppingListTool } from "./dino.config";
 import { pantryTableMeta } from "./components/PantryTable.meta";
 import { answerMeta } from "./components/Answer.meta";
 import { stockTileMeta } from "./components/StockTile.meta";
+import { recipeCardMeta, type RecipeCardProps } from "./components/RecipeCard.meta";
+import { __resetPantryCacheForTests } from "./lib/pantry";
 
 /**
  * Level 1 of M1's "done when" (Docs/06-runtime-design.md): drives
@@ -82,6 +87,21 @@ function createFakeAnthropicFetch(responses: Response[]): typeof fetch {
   }) as typeof fetch;
 }
 
+/** Same as `createFakeAnthropicFetch`, but also records each request's
+ *  parsed JSON body — for M3's (f): "every action tool's wire schema lacks
+ *  `eager_input_streaming`", which needs to inspect what was actually sent
+ *  to Anthropic, not just the canned response. */
+function createRecordingFakeAnthropicFetch(responses: Response[]): { fetch: typeof fetch; requests: Record<string, unknown>[] } {
+  let i = 0;
+  const requests: Record<string, unknown>[] = [];
+  const impl = (async (_url: unknown, init?: RequestInit) => {
+    if (init?.body && typeof init.body === "string") requests.push(JSON.parse(init.body) as Record<string, unknown>);
+    if (i >= responses.length) throw new Error("fake anthropic transport: no more canned responses");
+    return responses[i++];
+  }) as typeof fetch;
+  return { fetch: impl, requests };
+}
+
 // ---------------------------------------------------------------------
 // Fake classifier transport: canned systemOne JSON over a fake `fetch`.
 // ---------------------------------------------------------------------
@@ -135,6 +155,42 @@ function buildDino(classifierFetch: typeof fetch, composerFetch: typeof fetch) {
     principles,
   });
 }
+
+/** Same as `buildDino`, with the two M3 action tools also configured — a
+ *  SEPARATE `Dino` instance per test (each with its own in-memory
+ *  `ProposalStore`), same "fresh fake transports per `it`" discipline the
+ *  M1/M2 scenarios above already use. */
+function buildDinoWithActions(classifierFetch: typeof fetch, composerFetch: typeof fetch) {
+  return createDino<Intent>({
+    intents,
+    catalog: catalogMeta,
+    models: {
+      classifier: { provider: "typesafe", apiKey: "test-classifier-key", model: "jev-1.13.0", fetch: classifierFetch },
+      composer: { provider: "anthropic", apiKey: "test-composer-key", model: "claude-opus-5", fetch: composerFetch },
+    },
+    tools: [searchPantryTool, expiringItemsTool, searchRecipesTool, adjustStockTool, addToShoppingListTool],
+    principles,
+  });
+}
+
+const PANTRY_DATA_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), "data", "pantry.json");
+
+/** rung "text" — a `cook`/one-fact-answer turn that proposes actions and
+ *  answers in prose, carrying `proposals[]` as approval chips
+ *  (Docs/06-runtime-design.md, "The tools inversion"). */
+const textRungFindAnswer = {
+  mode: { choice: "FIND", probabilities: { FIND: 0.9, PLAN: 0.05, RESTOCK: 0.05 }, confidence: 0.9 },
+  rung: { choice: "text", probabilities: { text: 0.85, card: 0.1, takeover: 0.05 }, confidence: 0.85 },
+  continuity: { choice: "extend", probabilities: { extend: 0.9, replace: 0.05, beside: 0.05 }, confidence: 0.9 },
+  scope: { choice: "pantry", probabilities: { pantry: 0.9, none: 0.1 }, confidence: 0.9 },
+};
+
+const textRungCookAnswer = {
+  mode: { choice: "PLAN", probabilities: { PLAN: 0.9, FIND: 0.05, RESTOCK: 0.05 }, confidence: 0.9 },
+  rung: { choice: "text", probabilities: { text: 0.85, card: 0.1, takeover: 0.05 }, confidence: 0.85 },
+  continuity: { choice: "extend", probabilities: { extend: 0.9, replace: 0.05, beside: 0.05 }, confidence: 0.9 },
+  scope: { choice: "pantry", probabilities: { pantry: 0.9, none: 0.1 }, confidence: 0.9 },
+};
 
 /** A RESTOCK surface shaped like `dino.config.ts`'s own cold start —
  *  `pantry-table` in `main`, `stock-tile` in `status` — used as the
@@ -545,6 +601,243 @@ describe("M2: the card restriction — structural, backstopped by a typed failur
     expect(failure).toBeDefined();
     expect(failure && failure.kind === "failure" && failure.reason).toBe("rung_restricted");
     expect(before).toEqual(restockState());
+  });
+});
+
+// ---------------------------------------------------------------------
+// M3 — action tools, the approval gate, and the freeze. Docs/06-runtime-
+// design.md's "Done when" (a)-(g); the invariant's static half lives in
+// packages/core/src/server/composer/loop.invariant.test.ts.
+// ---------------------------------------------------------------------
+
+describe("M3: actions — an action tool_use never calls run; it proposes", () => {
+  afterEach(() => {
+    __resetPantryCacheForTests();
+  });
+
+  it("(a)+(d): yields a proposal frame AND a prose frame with proposals.length===1; the pantry JSON is byte-identical; ActionTool.run has zero calls", async () => {
+    const originalRaw = readFileSync(PANTRY_DATA_PATH, "utf-8");
+    const runSpy = vi.spyOn(adjustStockTool, "run");
+
+    const classifierFetch = createFakeTypesafeFetch([textRungFindAnswer]);
+    const composerFetch = createFakeAnthropicFetch([
+      anthropicToolUseResponse([{ id: "tu_1", name: "adjust_stock", input: { itemId: "paprika-1", delta: -1 } }]),
+      anthropicToolUseResponse([
+        {
+          id: "tu_2",
+          name: PROSE_TOOL_NAME,
+          input: { blocks: [{ kind: "paragraph", inline: [{ text: "Proposed using one jar of paprika.", strong: null, source: null }] }] },
+        },
+      ]),
+    ]);
+
+    const testDino = buildDinoWithActions(classifierFetch, composerFetch);
+    const frames = await collectFrames(testDino.turn({ kind: "utterance", text: "use a jar of paprika", at: "2026-10-01T09:00:00Z" }, initialState(), []));
+
+    const proposalFrame = frames.find((f) => f.kind === "proposal");
+    expect(proposalFrame).toBeDefined();
+    if (!proposalFrame || proposalFrame.kind !== "proposal") throw new Error("expected a proposal frame");
+    expect(proposalFrame.proposal.actionName).toBe("adjust_stock");
+    expect(proposalFrame.proposal.status).toBe("proposed");
+    expect(proposalFrame.proposal.summary).toMatch(/Paprika/);
+
+    const proseFrame = frames.find((f) => f.kind === "prose");
+    expect(proseFrame).toBeDefined();
+    if (!proseFrame || proseFrame.kind !== "prose") throw new Error("expected a prose frame");
+    expect(proseFrame.proposals).toHaveLength(1);
+    expect(proseFrame.proposals[0]!.id).toBe(proposalFrame.proposal.id);
+
+    // No patches frame ever existed — nothing to apply, this was rung text.
+    expect(frames.some((f) => f.kind === "patches")).toBe(false);
+
+    expect(runSpy).not.toHaveBeenCalled();
+    expect(readFileSync(PANTRY_DATA_PATH, "utf-8")).toBe(originalRaw);
+    runSpy.mockRestore();
+  });
+
+  it("(b): dino.proposals.approve(id) calls ActionTool.run exactly once, the pantry JSON changes, and the outcome carries ActionResult.patches", async () => {
+    const originalRaw = readFileSync(PANTRY_DATA_PATH, "utf-8");
+    const classifierFetch = createFakeTypesafeFetch([textRungFindAnswer]);
+    const composerFetch = createFakeAnthropicFetch([
+      anthropicToolUseResponse([{ id: "tu_1", name: "adjust_stock", input: { itemId: "paprika-1", delta: -1 } }]),
+      anthropicToolUseResponse([
+        {
+          id: "tu_2",
+          name: PROSE_TOOL_NAME,
+          input: { blocks: [{ kind: "paragraph", inline: [{ text: "Proposed using one jar of paprika.", strong: null, source: null }] }] },
+        },
+      ]),
+    ]);
+    const testDino = buildDinoWithActions(classifierFetch, composerFetch);
+    const frames = await collectFrames(testDino.turn({ kind: "utterance", text: "use a jar of paprika", at: "2026-10-01T09:00:00Z" }, initialState(), []));
+    const proposalFrame = frames.find((f) => f.kind === "proposal");
+    if (!proposalFrame || proposalFrame.kind !== "proposal") throw new Error("expected a proposal frame");
+
+    const runSpy = vi.spyOn(adjustStockTool, "run");
+    try {
+      const outcome = await testDino.proposals.approve(proposalFrame.proposal.id);
+      expect(runSpy).toHaveBeenCalledTimes(1);
+      expect(outcome.ok).toBe(true);
+      if (!outcome.ok) throw new Error("expected approve to succeed");
+      expect(outcome.proposal.status).toBe("executed");
+      expect(outcome.result.patches?.length).toBeGreaterThan(0);
+
+      const afterRaw = readFileSync(PANTRY_DATA_PATH, "utf-8");
+      expect(afterRaw).not.toBe(originalRaw);
+      const before = (JSON.parse(originalRaw) as Array<{ id: string; qty: number }>).find((i) => i.id === "paprika-1")!;
+      const after = (JSON.parse(afterRaw) as Array<{ id: string; qty: number }>).find((i) => i.id === "paprika-1")!;
+      expect(after.qty).toBe(before.qty - 1);
+
+      // A second approve of the same id is a typed already_decided failure
+      // — run is NOT called again (failures are values, never a retry).
+      const second = await testDino.proposals.approve(proposalFrame.proposal.id);
+      expect(second.ok).toBe(false);
+      if (second.ok) throw new Error("expected the second approve to fail");
+      expect(second.reason).toBe("already_decided");
+      expect(runSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      writeFileSync(PANTRY_DATA_PATH, originalRaw);
+    }
+  });
+
+  it("(c): reject(id) records status=rejected and ActionTool.run is never called", async () => {
+    const classifierFetch = createFakeTypesafeFetch([textRungFindAnswer]);
+    const composerFetch = createFakeAnthropicFetch([
+      anthropicToolUseResponse([{ id: "tu_1", name: "add_to_shopping_list", input: { itemName: "Paprika", qty: 2 } }]),
+      anthropicToolUseResponse([
+        {
+          id: "tu_2",
+          name: PROSE_TOOL_NAME,
+          input: { blocks: [{ kind: "paragraph", inline: [{ text: "Proposed adding paprika to the list.", strong: null, source: null }] }] },
+        },
+      ]),
+    ]);
+    const testDino = buildDinoWithActions(classifierFetch, composerFetch);
+    const frames = await collectFrames(testDino.turn({ kind: "utterance", text: "add paprika to the list", at: "2026-10-01T09:00:00Z" }, initialState(), []));
+    const proposalFrame = frames.find((f) => f.kind === "proposal");
+    if (!proposalFrame || proposalFrame.kind !== "proposal") throw new Error("expected a proposal frame");
+
+    const runSpy = vi.spyOn(addToShoppingListTool, "run");
+    const outcome = testDino.proposals.reject(proposalFrame.proposal.id);
+    expect(outcome.ok).toBe(true);
+    if (!outcome.ok) throw new Error("expected reject to succeed");
+    // Recorded, not discarded — the proposal is still there, as signal.
+    expect(outcome.proposal.status).toBe("rejected");
+    expect(testDino.proposals.get(proposalFrame.proposal.id)?.status).toBe("rejected");
+    expect(runSpy).not.toHaveBeenCalled();
+    runSpy.mockRestore();
+  });
+
+  it("an unknown proposal id is a typed not_found failure — never a throw", async () => {
+    const testDino = buildDinoWithActions(createFakeTypesafeFetch([]), createFakeAnthropicFetch([]));
+    const outcome = await testDino.proposals.approve("does-not-exist");
+    expect(outcome).toEqual({ ok: false, reason: "not_found", detail: expect.any(String) });
+    const rejectOutcome = testDino.proposals.reject("does-not-exist");
+    expect(rejectOutcome).toEqual({ ok: false, reason: "not_found", detail: expect.any(String) });
+  });
+
+  it("(f): every action tool's wire schema sent to Anthropic lacks eager_input_streaming", async () => {
+    const classifierFetch = createFakeTypesafeFetch([textRungFindAnswer]);
+    const { fetch: composerFetch, requests } = createRecordingFakeAnthropicFetch([
+      anthropicToolUseResponse([{ id: "tu_1", name: "adjust_stock", input: { itemId: "paprika-1", delta: -1 } }]),
+      anthropicToolUseResponse([
+        { id: "tu_2", name: PROSE_TOOL_NAME, input: { blocks: [{ kind: "paragraph", inline: [{ text: "ok", strong: null, source: null }] }] } },
+      ]),
+    ]);
+    const testDino = buildDinoWithActions(classifierFetch, composerFetch);
+    await collectFrames(testDino.turn({ kind: "utterance", text: "use a jar of paprika", at: "2026-10-01T09:00:00Z" }, initialState(), []));
+
+    expect(requests.length).toBeGreaterThan(0);
+    const firstRequestTools = requests[0]!.tools as Array<Record<string, unknown>>;
+    const actionToolDefs = firstRequestTools.filter((t) => t.name === "adjust_stock" || t.name === "add_to_shopping_list");
+    expect(actionToolDefs.length).toBeGreaterThan(0);
+    for (const def of actionToolDefs) {
+      expect("eager_input_streaming" in def).toBe(false);
+    }
+  });
+});
+
+describe("M3: RecipeCard.cook — no fastPath, describe() -> resolver -> composer -> one proposal per ingredient", () => {
+  function recipeCardState(): SurfaceState<Intent> {
+    const ingredients: RecipeCardProps["ingredients"] = [
+      { name: "Paprika", qty: 1, unit: "jars", itemId: "paprika-1", checked: false },
+      { name: "Cumin", qty: 1, unit: "jars", itemId: "cumin-1", checked: false },
+    ];
+    return {
+      id: "s-recipe",
+      mode: "PLAN",
+      root: "root",
+      components: {
+        root: { id: "root", type: "Root", props: {}, children: ["recipe-card-1"] },
+        "recipe-card-1": {
+          id: "recipe-card-1",
+          type: "RecipeCard",
+          props: { id: "recipe-card-1", recipeId: "recipe-paprika-chicken-stock-rice", title: "Paprika Rice with Chicken Stock", minutes: 40, ingredients },
+          slot: "aside",
+        },
+      },
+      data: {},
+      provenance: {},
+      revision: 0,
+    };
+  }
+
+  const recipeCardCatalog = createCatalogMeta<Intent>([pantryTableMeta, answerMeta, stockTileMeta, recipeCardMeta]);
+
+  it("cook has no fastPath — dispatchManipulation resolves, and the composer proposes one adjust_stock per ingredient", async () => {
+    const before = recipeCardState();
+
+    const dispatch = dispatchManipulation(
+      "recipe-card-1",
+      "cook",
+      { componentId: "recipe-card-1", recipeId: "recipe-paprika-chicken-stock-rice" },
+      before,
+      recipeCardCatalog,
+      () => "2026-10-01T09:10:00Z",
+    );
+    expect(dispatch.kind).toBe("resolve");
+    if (dispatch.kind !== "resolve") throw new Error("expected cook to reach the resolver — it has no fastPath");
+    expect(dispatch.event.kind).toBe("manipulation");
+    if (dispatch.event.kind === "manipulation") {
+      expect(dispatch.event.description).toMatch(/Cook Paprika Rice/);
+      expect(dispatch.event.description).toMatch(/Paprika/);
+      expect(dispatch.event.description).toMatch(/Cumin/);
+    }
+
+    const classifierFetch = createFakeTypesafeFetch([textRungCookAnswer]);
+    const composerFetch = createFakeAnthropicFetch([
+      anthropicToolUseResponse([
+        { id: "tu_1", name: "adjust_stock", input: { itemId: "paprika-1", delta: -1 } },
+        { id: "tu_2", name: "adjust_stock", input: { itemId: "cumin-1", delta: -1 } },
+      ]),
+      anthropicToolUseResponse([
+        {
+          id: "tu_3",
+          name: PROSE_TOOL_NAME,
+          input: { blocks: [{ kind: "paragraph", inline: [{ text: "Proposed using paprika and cumin to cook this.", strong: null, source: null }] }] },
+        },
+      ]),
+    ]);
+
+    const runSpy = vi.spyOn(adjustStockTool, "run");
+    const testDino = buildDinoWithActions(classifierFetch, composerFetch);
+    const frames = await collectFrames(testDino.turn(dispatch.event, before, ["RESTOCK"]));
+
+    const resolveFrame = frames.find((f) => f.kind === "resolve");
+    expect(resolveFrame && !isIntentFailure(resolveFrame.outcome) && resolveFrame.outcome.mode.choice).toBe("PLAN");
+
+    const proposalFrames = frames.filter((f) => f.kind === "proposal");
+    expect(proposalFrames).toHaveLength(2);
+
+    const proseFrame = frames.find((f) => f.kind === "prose");
+    expect(proseFrame).toBeDefined();
+    if (!proseFrame || proseFrame.kind !== "prose") throw new Error("expected a prose frame");
+    expect(proseFrame.proposals).toHaveLength(2);
+    expect(proseFrame.proposals.every((p) => p.actionName === "adjust_stock")).toBe(true);
+
+    // Proposing never executes — the RecipeCard's own flow is no exception.
+    expect(runSpy).not.toHaveBeenCalled();
+    runSpy.mockRestore();
   });
 });
 
