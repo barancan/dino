@@ -1,10 +1,12 @@
 /**
  * LIVE classifier run — real Jev, no composer needed.
  *
- * Skips itself unless examples/pantry/.env.local holds TYPESAFE_API_KEY, so
- * `pnpm -r test` stays green in CI. Run on purpose with:
+ * Skips itself unless BOTH are true: examples/pantry/.env.local holds TYPESAFE_API_KEY
+ * and DINO_LIVE=1 is set. The second gate exists so that a developer with a key on disk
+ * does not spend classifier calls — and inherit network flakiness — on every ordinary
+ * `pnpm -r test`. Run on purpose with:
  *
- *   pnpm --filter pantry exec vitest run classify.live
+ *   DINO_LIVE=1 pnpm --filter pantry exec vitest run classify.live --reporter=verbose
  *
  * It asserts only STRUCTURE (no failures, probabilities sum to 1, latency recorded).
  * It deliberately does not assert accuracy: the whole point is to see the confidence
@@ -39,7 +41,7 @@ function loadEnvLocal(): void {
 }
 loadEnvLocal();
 
-const hasKey = Boolean(process.env.TYPESAFE_API_KEY);
+const hasKey = Boolean(process.env.TYPESAFE_API_KEY) && process.env.DINO_LIVE === "1";
 const at = () => new Date().toISOString();
 
 const utterances: Array<{ label: string; text: string }> = [
