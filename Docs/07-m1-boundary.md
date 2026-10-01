@@ -174,3 +174,31 @@ of by hand, drop the `fetch` overrides from
 `examples/pantry/dino.turn.integration.test.ts`'s `buildDino()` calls (or
 add a second, key-gated test file) so `createJevCaller`/the `Anthropic`
 client fall back to real network calls.
+
+## M3 addendum: the boundary's sharpest sentence gets one scoped exception
+
+This doc's own claim, above, was absolute: "everything under
+`@dino/core/server` is a pure function of its inputs; everything that
+remembers anything lives in `DinoProvider`." Building the approval gate
+(`Docs/08-actions-and-freeze.md`) broke that, narrowly and deliberately.
+
+`createDino` now closes over a `ProposalStore` (`server/proposals.ts`) —
+one in-memory `Map<id, ActionProposal>` per `Dino<I>` instance, created
+once at `createDino()` time and mutated across calls: `turn()`'s composer
+loop writes to it (`proposals.create`) when the model proposes an action,
+and `dino.proposals.approve`/`reject` (and their HTTP handlers) both read
+and write it afterward, on a SEPARATE request. That is real state
+surviving between calls to the same instance — something `resolve`/`turn`
+alone never needed, and something this doc's M1-era claim says shouldn't
+exist under `./server` at all.
+
+The exception is scoped on purpose: it is not surface state, not session
+state, not a transcript — a persistent `ProposalStore` is explicitly out
+of M3's scope (`Docs/06-runtime-design.md`'s milestone row), so what exists
+today is the smallest possible amount of memory the approval gate cannot
+function without (an id has to resolve to the SAME proposal across the
+"propose" and "approve" requests, and nothing else holds that link). A
+future milestone replacing this with a persistent store changes `server/
+proposals.ts`'s internals, not `Dino<I>`'s public shape (`proposals:
+{ approve, reject, get }` stays the same either way) — the seam is already
+exactly where it would need to be.
