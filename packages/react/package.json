@@ -19,11 +19,13 @@
     "./styles.css": "./src/styles.css"
   },
   "files": [
+    "dist",
     "src"
   ],
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "build": "tsup && tsc -p tsconfig.build.json"
   },
   "dependencies": {
     "@dino/core": "workspace:*",
@@ -43,6 +45,22 @@
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "typescript": "7.0.2",
-    "vitest": "5.0.2"
+    "vitest": "5.0.2",
+    "tsup": "8.5.1"
+  },
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "./primitives": {
+        "types": "./dist/primitives/index.d.ts",
+        "default": "./dist/primitives/index.js"
+      },
+      "./theme.css": "./dist/theme.css",
+      "./styles.css": "./dist/styles.css"
+    }
   }
 }

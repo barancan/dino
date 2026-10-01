@@ -9,9 +9,13 @@
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
     "build": "pnpm -r build",
-    "dev": "pnpm --filter pantry dev"
+    "dev": "pnpm --filter pantry dev",
+    "changeset": "changeset",
+    "version-packages": "changeset version",
+    "pack:dry": "pnpm -r --filter './packages/*' exec pnpm pack --dry-run"
   },
   "devDependencies": {
-    "typescript": "7.0.2"
+    "typescript": "7.0.2",
+    "@changesets/cli": "3.0.3"
   }
 }
