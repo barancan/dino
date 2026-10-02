@@ -12,7 +12,8 @@
     "dev": "pnpm --filter pantry dev",
     "changeset": "changeset",
     "version-packages": "changeset version",
-    "pack:dry": "pnpm -r --filter './packages/*' exec pnpm pack --dry-run"
+    "pack:dry": "pnpm -r --filter './packages/*' exec pnpm pack --dry-run",
+    "check:tarball": "node scripts/tarball-check.mjs"
   },
   "devDependencies": {
     "typescript": "7.0.2",
