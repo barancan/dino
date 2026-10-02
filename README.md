@@ -122,7 +122,11 @@ are built:
 export, pinning, a persistent `ProposalStore`, non-Next adapters, non-React bindings.
 
 **`0.1.0`, publishable — not published.** Versions are cut, changelogs written, builds and
-`pnpm pack:dry` verified. `npm publish`/`pnpm publish` is a human's call, not run here.
+`pnpm pack:dry` verified, and `pnpm check:tarball` passes: it packs the three tarballs, installs them
+into a standalone copy of `examples/pantry` outside the workspace (a stranger's `next.config.ts`, no
+`transpilePackages`, no `.env.local`) and runs typecheck, the offline tests, `next build` and the
+browser guard against `dist/` — what `npm install` would actually deliver. Note the three must publish
+together, core first: `@dino/react` and `@dino/eval` depend on `@dino/core@<version>` from the registry. `npm publish`/`pnpm publish` is a human's call, not run here.
 
 Two env vars is the whole step to run it against real keys:
 
